@@ -23,6 +23,7 @@ class RentInvoice(models.Model):
             ("maintenance", "Maintenance"),
             ("utility", "Utility"),
             ("penalty", "Penalty"),
+            ("extra_service", "Extra Service"),
             ("full_rent", "Full Rent"),
             ("settlement", "Settlement"),
             ("other", "Other"),

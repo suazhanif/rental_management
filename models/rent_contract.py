@@ -110,6 +110,8 @@ class TenancyDetails(models.Model):
     new_contract_id = fields.Many2one("tenancy.details", string="Contract Ref")
 
     # Contract & Payment Details
+    municipality_agreement_no = fields.Char(
+        string="Municipality Agreement No.", tracking=True, copy=False)
     payment_term = fields.Selection(
         [
             ("monthly", "Monthly"),
@@ -262,6 +264,7 @@ class TenancyDetails(models.Model):
     term_condition = fields.Html(string="Term and Condition")
 
     # Tenancy Calculation
+    # Tenancy Calculation
     total_tenancy = fields.Monetary(
         string="Untaxed Amount", compute="_compute_tenancy_calculation"
     )
@@ -269,13 +272,32 @@ class TenancyDetails(models.Model):
         string="Tax Amount", compute="_compute_tenancy_calculation"
     )
     total_amount = fields.Monetary(
-        string="Total Amount", compute="_compute_tenancy_calculation"
+        string="Total Invoiced", compute="_compute_tenancy_calculation"
     )
     paid_tenancy = fields.Monetary(
         string="Paid Amount", compute="_compute_tenancy_calculation"
     )
     remain_tenancy = fields.Monetary(
-        string="Remaining Amount", compute="_compute_tenancy_calculation"
+        string="Remaining Amount", compute="_compute_tenancy_calculation",
+        help="Unpaid balance of all posted tenant invoices of this contract "
+             "(rent, deposit, maintenance, utility, services, penalties), "
+             "whatever the contract status.",
+    )
+    credit_note_total = fields.Monetary(
+        string="Credit Notes", compute="_compute_tenancy_calculation"
+    )
+    credit_refund_due = fields.Monetary(
+        string="Credit to Refund", compute="_compute_tenancy_calculation",
+        help="Open (not yet refunded) credit notes, e.g. the security deposit "
+             "credited back on closure.",
+    )
+    net_balance_tenancy = fields.Monetary(
+        string="Net Balance", compute="_compute_tenancy_calculation",
+        help="Remaining Amount minus Credit to Refund. Positive = tenant owes, "
+             "negative = we owe the tenant.",
+    )
+    draft_invoice_amount = fields.Monetary(
+        string="Draft (not posted)", compute="_compute_tenancy_calculation"
     )
 
     # Count
@@ -368,6 +390,12 @@ class TenancyDetails(models.Model):
         [("normal", "Normal Expiry"), ("early", "Early Termination"), ("renewal", "Non-Renewal")],
         string="Termination Type", default="normal", copy=False,
     )
+    municipality_contract_no = fields.Char(
+        string="Municipality Contract No.",
+        copy=False,
+        tracking=True,
+        help="Contract number registered with the Municipality.",
+    )
     move_out_date = fields.Date(string="Move Out Date", copy=False)
     key_handover_date = fields.Date(string="Date of Key Handover", copy=False)
 
@@ -441,7 +469,7 @@ class TenancyDetails(models.Model):
         for vals in vals_list:
             if vals.get("tenancy_seq", "New") == "New":
                 vals["tenancy_seq"] = (
-                    self.env["ir.sequence"].next_by_code("tenancy.details") or "New"
+                        self.env["ir.sequence"].next_by_code("tenancy.details") or "New"
                 )
         res = super(TenancyDetails, self).create(vals_list)
         return res
@@ -451,10 +479,10 @@ class TenancyDetails(models.Model):
         """Check end date is always greater than start date"""
         for rec in self:
             if (
-                rec.duration_type == "by_date"
-                and rec.start_date
-                and rec.duration_end_date
-                and rec.duration_end_date < rec.start_date
+                    rec.duration_type == "by_date"
+                    and rec.start_date
+                    and rec.duration_end_date
+                    and rec.duration_end_date < rec.start_date
             ):
                 raise ValidationError(_("End date should be greater than start date"))
 
@@ -607,36 +635,61 @@ class TenancyDetails(models.Model):
 
     # Tenancy Calculation
     @api.depends(
-        "rent_invoice_ids", "rent_invoice_ids.rent_invoice_id", "contract_type"
+        "rent_invoice_ids",
+        "rent_invoice_ids.rent_invoice_id",
+        "rent_invoice_ids.rent_invoice_id.amount_residual",
+        "rent_invoice_ids.rent_invoice_id.state",
+        "contract_type",
     )
     def _compute_tenancy_calculation(self):
-        """Compute tenancy calculation"""
+        """Totals over every tenant invoice of the contract.
+
+        Invoices (rent, deposit, maintenance, utility, services, penalties,
+        closing settlement charges) give Total / Paid / Remaining.  Credit
+        notes (deposit refund on closure) are shown separately as Credit to
+        Refund, so a pending tenant balance is never hidden by the refund.
+        Values are kept after the contract is closed.
+        """
+        Move = self.env["account.move"].sudo()
         for rec in self:
-            untaxed = 0.0
-            tax_amount = 0.0
-            paid = 0.0
-            for data in rec.rent_invoice_ids:
-                if data.rent_invoice_id:
-                    # Credit notes (deposit refund on settlement) reduce what
-                    # the tenant owes, so they count negatively.
-                    sign = -1 if data.rent_invoice_id.move_type == "out_refund" else 1
-                    untaxed = untaxed + sign * data.rent_invoice_id.amount_untaxed
-                    tax_amount = tax_amount + sign * (
-                        data.rent_invoice_id.amount_total
-                        - data.rent_invoice_id.amount_untaxed
-                    )
-                    paid = paid + sign * (
-                        data.rent_invoice_id.amount_total
-                        - data.rent_invoice_id.amount_residual
-                    )
-            rec.total_amount = untaxed + tax_amount
+            untaxed = tax_amount = paid = remain = 0.0
+            credit_total = credit_due = draft = 0.0
+            if rec.id:
+                moves = Move.search([
+                    ("tenancy_id", "=", rec.id),
+                    ("move_type", "in", ("out_invoice", "out_refund")),
+                    ("state", "in", ("draft", "posted")),
+                ])
+                # Older invoices may be linked only through rent.invoice.
+                moves |= rec.rent_invoice_ids.rent_invoice_id.sudo().filtered(
+                    lambda m: m.move_type in ("out_invoice", "out_refund")
+                              and m.state in ("draft", "posted")
+                )
+                for move in moves:
+                    if move.state == "draft":
+                        draft += (
+                            move.amount_total
+                            if move.move_type == "out_invoice"
+                            else -move.amount_total
+                        )
+                        continue
+                    if move.move_type == "out_refund":
+                        credit_total += move.amount_total
+                        credit_due += move.amount_residual
+                        continue
+                    untaxed += move.amount_untaxed
+                    tax_amount += move.amount_total - move.amount_untaxed
+                    paid += move.amount_total - move.amount_residual
+                    remain += move.amount_residual
             rec.total_tenancy = untaxed
             rec.tax_amount = tax_amount
+            rec.total_amount = untaxed + tax_amount
             rec.paid_tenancy = paid
-            if rec.contract_type == "running_contract":
-                rec.remain_tenancy = untaxed + tax_amount - paid
-            else:
-                rec.remain_tenancy = 0.0
+            rec.remain_tenancy = remain
+            rec.credit_note_total = credit_total
+            rec.credit_refund_due = credit_due
+            rec.net_balance_tenancy = remain - credit_due
+            rec.draft_invoice_amount = draft
 
     # Count
     @api.depends("rent_invoice_ids")
@@ -718,7 +771,7 @@ class TenancyDetails(models.Model):
             rec.bill_residual = bill_residual
             rec.bill_paid_amount = bill_amount - bill_residual
             rec.actual_margin = (
-                invoice_amount - invoice_residual - (-(bill_amount - bill_residual))
+                    invoice_amount - invoice_residual - (-(bill_amount - bill_residual))
             )
             rec.margin = invoice_amount - (-bill_amount)
             if rec.total_invoiced != 0:
@@ -1268,6 +1321,10 @@ class TenancyDetails(models.Model):
                     state=self.contract_type,
                 )
             )
+        # Installment invoices keep their real schedule date (e.g. 1 June)
+        # instead of being moved to today by account_move_invoice_date.py.
+        # helpdesk_contractor then sets the due date to +1 month of it.
+        self = self.with_context(rental_keep_invoice_date=True)
         invoice_post_type = (
             self.env["ir.config_parameter"]
             .sudo()
@@ -1293,7 +1350,7 @@ class TenancyDetails(models.Model):
                     "product_id": self.installment_item_id.id,
                     "quantity": self.get_payment_term_qty(),
                     "name": f"First {payment_term.get(self.payment_term)} "
-                    f"Invoice of {self.property_id.name}",
+                            f"Invoice of {self.property_id.name}",
                     "tax_ids": self.tax_ids.ids if self.instalment_tax else False,
                     "price_unit": self.total_rent,
                 },
@@ -1320,9 +1377,9 @@ class TenancyDetails(models.Model):
             )
         # Add Extra Service
         if (
-            self.is_added_services
-            and self.added_service_ids
-            and self.added_service_invoice == "merge"
+                self.is_added_services
+                and self.added_service_ids
+                and self.added_service_invoice == "merge"
         ):
             for line in self.added_service_ids:
                 invoice_lines.append(
@@ -1338,9 +1395,9 @@ class TenancyDetails(models.Model):
                     )
                 )
         if (
-            self.is_added_services
-            and self.added_service_ids
-            and self.added_service_invoice == "separate"
+                self.is_added_services
+                and self.added_service_ids
+                and self.added_service_invoice == "separate"
         ):
             self._process_separate_added_services()
         # Add Utility Services
@@ -1387,21 +1444,35 @@ class TenancyDetails(models.Model):
         self.action_send_active_contract()
         # Process Separate Installment: Maintenance and Services
         if (
-            self.is_maintenance_service
-            and self.maintenance_service_invoice == "separate"
+                self.is_maintenance_service
+                and self.maintenance_service_invoice == "separate"
         ):
             self._process_separate_invoices(maintenance=True)
         if self.is_extra_service and self.extra_service_invoice == "separate":
             self._process_separate_invoices(utility=True)
         # Post Processing
+        # ``last_invoice_payment_date`` must hold the *schedule* (period)
+        # date of the first installment, i.e. ``invoice_start_date``.  The
+        # invoice itself may have been re-dated to today for backdated
+        # contracts (see account_move_invoice_date.py), so never use
+        # ``invoice_id.invoice_date`` here.
         self.write(
             {
                 "contract_type": "running_contract",
                 "active_contract_state": True,
-                "last_invoice_payment_date": invoice_id.invoice_date,
+                "last_invoice_payment_date": self.invoice_start_date,
                 "type": "automatic",
             }
         )
+        # Backdated contract: create every installment from the invoice
+        # start date up to the current period (plus anything already inside
+        # the reminder window).  Future installments are left to the
+        # schedulers.
+        self._generate_due_installment_invoices(send_reminder=False)
+        # PDC cheques: generate (if enabled), align the cheque count with
+        # the invoiced period (invoice start -> contract end) and link every
+        # cheque to its own installment invoice.
+        self._process_pdc_after_activation()
 
     def action_active_rent_contract(self):
         """Active contract & open wizard bases on rent Unit"""
@@ -1554,7 +1625,7 @@ class TenancyDetails(models.Model):
             )
 
         if not self.env.user.has_group(
-            "rental_management.property_rental_manager"
+                "rental_management.property_rental_manager"
         ):
             raise UserError(
                 _(
@@ -1677,16 +1748,22 @@ class TenancyDetails(models.Model):
             self.added_service_ids.write({"invoice_id": invoice_id.id})
 
     def _process_separate_invoices(
-        self, maintenance=None, utility=None, quarter_qty=None
+            self, maintenance=None, utility=None, quarter_qty=None, invoice_date=None
     ):
-        """Process Utility and Maintenance Separate Invoices"""
+        """Process Utility and Maintenance Separate Invoices
+
+        :param invoice_date: schedule (period) date of the installment the
+            separate invoices belong to.  Defaults to ``invoice_start_date``
+            (first installment).
+        """
         quarter = quarter_qty if quarter_qty else 3
+        invoice_date = invoice_date or self.invoice_start_date
         if maintenance:
             maintenance_invoice_id = self.env["account.move"].create(
                 {
                     "partner_id": self.tenancy_id.id,
                     "move_type": "out_invoice",
-                    "invoice_date": self.invoice_start_date,
+                    "invoice_date": invoice_date,
                     "tenancy_id": self.id,
                     "invoice_line_ids": [
                         (
@@ -1708,7 +1785,7 @@ class TenancyDetails(models.Model):
                 {
                     "tenancy_id": self.id,
                     "type": "maintenance",
-                    "invoice_date": self.invoice_start_date,
+                    "invoice_date": invoice_date,
                     "amount": maintenance_invoice_id.amount_total,
                     "description": "Maintenance of " + self.property_id.name,
                     "rent_invoice_id": maintenance_invoice_id.id,
@@ -1737,7 +1814,7 @@ class TenancyDetails(models.Model):
                 {
                     "partner_id": self.tenancy_id.id,
                     "move_type": "out_invoice",
-                    "invoice_date": self.invoice_start_date,
+                    "invoice_date": invoice_date,
                     "tenancy_id": self.id,
                     "invoice_line_ids": service_invoice_lines,
                 }
@@ -1746,7 +1823,7 @@ class TenancyDetails(models.Model):
                 {
                     "tenancy_id": self.id,
                     "type": "other",
-                    "invoice_date": self.invoice_start_date,
+                    "invoice_date": invoice_date,
                     "amount": service_invoice_id.amount_total,
                     "description": "Utility Services",
                     "rent_invoice_id": service_invoice_id.id,
@@ -1772,6 +1849,410 @@ class TenancyDetails(models.Model):
         if self.payment_term == "year":
             rent_invoice["description"] = "First Year Rent"
         self.env["rent.invoice"].create(rent_invoice)
+
+    # ------------------------------------------------------------------ #
+    #  Auto installment: backdated catch-up + recurring generation        #
+    #  ----------------------------------------------------------------  #
+    #  * Installments always run from ``invoice_start_date`` to the       #
+    #    contract ``end_date`` (``start_date`` only defines the contract  #
+    #    period, so a Jan-contract invoiced from June starts in June).    #
+    #  * On activation every installment whose period has started (or    #
+    #    is inside the reminder window) is created immediately.          #
+    #  * Later installments are created by the schedulers, which now     #
+    #    catch up instead of requiring an exact-day match.               #
+    # ------------------------------------------------------------------ #
+    def _get_installment_interval(self):
+        """Months covered by one installment for the contract payment term."""
+        self.ensure_one()
+        return {
+            "monthly": 1,
+            "bi_monthly": 2,
+            "quarterly": 3,
+            "half_year": 6,
+            "year": 12,
+        }.get(self.payment_term)
+
+    @api.model
+    def _get_reminder_days(self):
+        """Configured 'create invoice N days before due' value (safe int)."""
+        value = (
+            self.env["ir.config_parameter"]
+            .sudo()
+            .get_param("rental_management.reminder_days")
+        )
+        try:
+            return max(int(value or 0), 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def _get_installment_period_dates(self):
+        """All installment period dates: invoice start date -> contract end."""
+        self.ensure_one()
+        interval = self._get_installment_interval()
+        if not interval or not self.invoice_start_date or not self.end_date:
+            return []
+        dates = []
+        period = self.invoice_start_date
+        while period <= self.end_date:
+            dates.append(period)
+            period = period + relativedelta(months=interval)
+        return dates
+
+    def _get_period_months(self, period_date):
+        """Months billed for ``period_date`` (last installment may be shorter)."""
+        self.ensure_one()
+        interval = self._get_installment_interval() or 1
+        if not self.end_date:
+            return interval
+        remaining = relativedelta(self.end_date + relativedelta(days=1), period_date)
+        months = remaining.years * 12 + remaining.months + (1 if remaining.days else 0)
+        return max(1, min(interval, months))
+
+    def _get_rent_installment_lines(self):
+        """rent.invoice lines that are rent installments of this contract.
+
+        Excludes deposit, broker, maintenance/utility (separate) and cancelled
+        invoices.  Sorted by schedule (period) date.
+        """
+        self.ensure_one()
+
+        def _is_installment(line):
+            move = line.rent_invoice_id
+            if line.type not in ("rent", "full_rent") or not move:
+                return False
+            if move.state == "cancel" or move.is_deposit_invoice:
+                return False
+            if self.installment_item_id:
+                return self.installment_item_id in move.invoice_line_ids.product_id
+            return line.description != "Broker Brokerage"
+
+        # Fresh search (not the cached one2many) so installments created in
+        # the same transaction are always seen.
+        lines = self.env["rent.invoice"].search([("tenancy_id", "=", self.id)])
+        return lines.filtered(_is_installment).sorted(
+            key=lambda l: (l.invoice_date or datetime.date.min, l.id)
+        )
+
+    def _installment_exists_for_period(self, period_date):
+        """True if a rent installment invoice already exists for the period."""
+        self.ensure_one()
+        return any(
+            line.invoice_date == period_date
+            for line in self._get_rent_installment_lines()
+        )
+
+    def _prepare_installment_invoice_lines(self, period_date, months):
+        """Invoice lines for one recurring installment."""
+        self.ensure_one()
+        labels = {
+            "monthly": "Monthly",
+            "bi_monthly": "Bi-Monthly",
+            "quarterly": "Quarterly",
+            "half_year": "Semi-Annual",
+            "year": "Yearly",
+        }
+        label = labels.get(self.payment_term, "")
+        period_txt = period_date.strftime("%b %Y")
+        is_yearly_rent = self.rent_unit == "Year"
+        lines = [
+            (
+                0,
+                0,
+                {
+                    "product_id": self.installment_item_id.id,
+                    "name": f"{label} Installment of {self.property_id.name} "
+                            f"({period_txt})",
+                    "quantity": 1 if is_yearly_rent else months,
+                    "price_unit": self.total_rent,
+                    "tax_ids": self.tax_ids.ids if self.instalment_tax else False,
+                },
+            )
+        ]
+        if self.is_extra_service and self.extra_service_invoice == "merge":
+            for line in self.extra_services_ids.filtered(
+                    lambda l: l.service_type == "monthly"
+            ):
+                lines.append(
+                    (
+                        0,
+                        0,
+                        {
+                            "product_id": line.service_id.id,
+                            "name": "Service Type : Recurring"
+                                    + "\n"
+                                    + f"Service : {line.service_id.name}",
+                            "quantity": 1 if is_yearly_rent else months,
+                            "price_unit": line.price,
+                            "tax_ids": self.tax_ids.ids if self.service_tax else False,
+                        },
+                    )
+                )
+        if (
+                self.is_maintenance_service
+                and self.maintenance_rent_type == "recurring"
+                and self.maintenance_service_invoice == "merge"
+        ):
+            lines.append(
+                (
+                    0,
+                    0,
+                    {
+                        "product_id": self.maintenance_item_id.id,
+                        "name": f"Recurring {label} Maintenance of "
+                                f"{self.property_id.name}",
+                        "quantity": 1 if is_yearly_rent else months,
+                        "price_unit": self.total_maintenance,
+                    },
+                )
+            )
+        return lines
+
+    def _create_installment_invoice(self, period_date):
+        """Create one recurring installment (rent + merged/separate charges).
+
+        The invoice is dated on its period (1 Jul, 1 Aug, ...), not today:
+        ``rental_keep_invoice_date`` disables the backdate-to-today rule of
+        account_move_invoice_date.py for these invoices.
+        """
+        self.ensure_one()
+        self = self.with_context(rental_keep_invoice_date=True)
+        months = self._get_period_months(period_date)
+        invoice_post_type = (
+            self.env["ir.config_parameter"]
+            .sudo()
+            .get_param("rental_management.invoice_post_type")
+        )
+        invoice_id = (
+            self.env["account.move"]
+            .sudo()
+            .create(
+                {
+                    "partner_id": self.tenancy_id.id,
+                    "move_type": "out_invoice",
+                    "invoice_date": period_date,
+                    "invoice_line_ids": self._prepare_installment_invoice_lines(
+                        period_date, months
+                    ),
+                    "tenancy_id": self.id,
+                }
+            )
+        )
+        if invoice_post_type == "automatically":
+            invoice_id.action_post()
+        rent_amount = (
+            self.total_rent
+            if self.rent_unit == "Year"
+            else self.total_rent * months
+        )
+        self.env["rent.invoice"].create(
+            {
+                "tenancy_id": self.id,
+                "type": "rent",
+                # Schedule date of the installment (the move may carry
+                # today's date for backdated periods).
+                "invoice_date": period_date,
+                "description": f"Installment of {self.property_id.name} "
+                               f"({period_date.strftime('%b %Y')})",
+                "rent_invoice_id": invoice_id.id,
+                "amount": invoice_id.amount_total,
+                "rent_amount": rent_amount,
+            }
+        )
+        # Separate maintenance / utility invoices for the same period
+        separate_qty = (
+            months if self.payment_term in ("bi_monthly", "quarterly") else None
+        )
+        if self.is_maintenance_service and self.maintenance_service_invoice == "separate":
+            self._process_separate_invoices(
+                maintenance=True, quarter_qty=separate_qty, invoice_date=period_date
+            )
+        if self.is_extra_service and self.extra_service_invoice == "separate":
+            self._process_separate_invoices(
+                utility=True, quarter_qty=separate_qty, invoice_date=period_date
+            )
+        return invoice_id
+
+    def _generate_due_installment_invoices(self, today=None, send_reminder=True):
+        """Create every installment that is due, starting after the last one.
+
+        An installment is due when its period date is inside the contract
+        (<= end date) and ``period date - reminder days <= today``.  Runs in
+        a loop, so missed periods (backdated contract, cron downtime) are all
+        created.  Existing installments are never duplicated.
+
+        :return: account.move recordset of created invoices
+        """
+        created = self.env["account.move"]
+        today = today or fields.Date.context_today(self)
+        reminder_days = self._get_reminder_days()
+        for rec in self:
+            interval = rec._get_installment_interval()
+            if (
+                    rec.type != "automatic"
+                    or rec.contract_type != "running_contract"
+                    or not interval
+                    or not rec.invoice_start_date
+                    or not rec.end_date
+            ):
+                continue
+            last = rec.last_invoice_payment_date or rec.invoice_start_date
+            rec_created = self.env["account.move"]
+            next_period = last + relativedelta(months=interval)
+            while (
+                    next_period <= rec.end_date
+                    and next_period - relativedelta(days=reminder_days) <= today
+            ):
+                if not rec._installment_exists_for_period(next_period):
+                    rec_created |= rec._create_installment_invoice(next_period)
+                rec.last_invoice_payment_date = next_period
+                next_period = next_period + relativedelta(months=interval)
+            if rec_created:
+                rec._link_pdc_cheques_to_rent_invoices()
+                if send_reminder:
+                    rec.action_send_tenancy_reminder()
+            created |= rec_created
+        return created
+
+    def action_generate_missing_installments(self):
+        """Manual action for contracts activated before this logic existed.
+
+        Creates every missing installment from ``invoice_start_date`` up to
+        today (plus the reminder window) and re-links PDC cheques.  Can be
+        called from a button or a server action on running contracts.
+        """
+        today = fields.Date.context_today(self)
+        reminder_days = self._get_reminder_days()
+        for rec in self.filtered(
+                lambda c: c.type == "automatic" and c.contract_type == "running_contract"
+        ):
+            last_due = False
+            for period in rec._get_installment_period_dates():
+                if period - relativedelta(days=reminder_days) > today:
+                    break
+                if not rec._installment_exists_for_period(period):
+                    rec._create_installment_invoice(period)
+                last_due = period
+            if last_due:
+                rec.last_invoice_payment_date = last_due
+            rec._sync_pdc_cheques_with_installments()
+        return True
+
+    # ------------------------------------------------------------------ #
+    #  PDC cheques <-> installment invoices                              #
+    #  (active only when rental_management_pdc is installed)            #
+    # ------------------------------------------------------------------ #
+    def _has_pdc_support(self):
+        return "pdc_check_ids" in self._fields and "pdc.wizard" in self.env
+
+    def _process_pdc_after_activation(self):
+        """Generate cheques on activation, fix their count and link them.
+
+        The PDC module's own ``action_active_contract`` override only
+        generates when ``pdc_generated`` is False, so generating here (with
+        the invoices already in place) prevents a second run.
+        """
+        self.ensure_one()
+        if not self._has_pdc_support() or not self.pdc_enabled:
+            return
+        if self.pdc_auto_generate and not self.pdc_generated:
+            self.action_generate_pdc_checks()
+        if self.pdc_generated:
+            self._sync_pdc_cheques_with_installments()
+
+    def _sync_pdc_cheques_with_installments(self):
+        """One rent cheque per installment period (invoice start -> end).
+
+        * Removes surplus draft cheques (e.g. contract starts in January but
+          invoicing starts in June: only June..end are cheques).
+        * Adds missing cheques, cloned from the existing ones.
+        * Links every cheque to its installment invoice.
+        Deposit cheques are left as they are.
+        """
+        for rec in self:
+            if not rec._has_pdc_support() or not rec.pdc_check_ids:
+                continue
+            expected = len(rec._get_installment_period_dates())
+            if not expected:
+                continue
+            rent_checks = rec.pdc_check_ids.filtered(lambda c: not c.is_deposit).sorted(
+                "sequence"
+            )
+            # Remove surplus (draft only - never touch registered cheques)
+            surplus = rent_checks.filtered(
+                lambda c: c.sequence > expected and c.pdc_wizard_id.state == "draft"
+            )
+            if surplus:
+                surplus.mapped("pdc_wizard_id").unlink()
+                rent_checks = rent_checks.exists()
+            # Add missing cheques
+            existing_seq = set(rent_checks.mapped("sequence"))
+            template = rent_checks[-1:] if rent_checks else False
+            if template:
+                periods = rec._get_installment_period_dates()
+                pdc_tmpl = template.pdc_wizard_id
+                payment_day = rec.pdc_payment_day or 1
+                for seq in range(1, expected + 1):
+                    if seq in existing_seq:
+                        continue
+                    period = periods[seq - 1]
+                    due_date = period.replace(day=min(payment_day, 28))
+                    pdc = self.env["pdc.wizard"].create(
+                        {
+                            "partner_id": rec.tenancy_id.id,
+                            "payment_amount": template.scheduled_amount
+                                              or pdc_tmpl.payment_amount,
+                            "payment_type": "receive_money",
+                            "payment_date": fields.Date.today(),
+                            "due_date": due_date,
+                            "memo": f"{rec.tenancy_seq} - Cheque #{seq}",
+                            "company_id": pdc_tmpl.company_id.id,
+                            "journal_id": pdc_tmpl.journal_id.id,
+                            "state": "draft",
+                            "reference": "",
+                        }
+                    )
+                    self.env["tenancy.pdc.check"].create(
+                        {
+                            "tenancy_id": rec.id,
+                            "pdc_wizard_id": pdc.id,
+                            "scheduled_date": due_date,
+                            "scheduled_amount": template.scheduled_amount
+                                                or pdc_tmpl.payment_amount,
+                            "sequence": seq,
+                            "is_deposit": False,
+                        }
+                    )
+            rec._link_pdc_cheques_to_rent_invoices()
+
+    def _link_pdc_cheques_to_rent_invoices(self):
+        """Link cheque #n to the n-th rent installment invoice.
+
+        Matching is by order (sequence <-> installment period), not by
+        invoice date, because backdated installments are dated today.
+        Draft cheques are (re)linked; cheques in other states are only
+        linked when they have no invoice yet.
+
+        :return: number of cheques linked
+        """
+        linked = 0
+        for rec in self:
+            if not rec._has_pdc_support() or not rec.pdc_check_ids:
+                continue
+            moves = rec._get_rent_installment_lines().mapped("rent_invoice_id")
+            rent_checks = rec.pdc_check_ids.filtered(lambda c: not c.is_deposit).sorted(
+                "sequence"
+            )
+            for index, check in enumerate(rent_checks):
+                if index >= len(moves):
+                    break
+                pdc = check.pdc_wizard_id
+                move = moves[index]
+                if pdc.invoice_ids == move:
+                    continue
+                if pdc.state == "draft" or not pdc.invoice_ids:
+                    pdc.write({"invoice_ids": [(6, 0, move.ids)]})
+                    linked += 1
+        return linked
 
     # Cancel Contract
 
@@ -1868,19 +2349,14 @@ class TenancyDetails(models.Model):
     def tenancy_recurring_invoice(self):
         """
         Scheduler : Tenancy recurring invoice for monthly payment term & automatic installments
+
+        Creates every due monthly installment after ``last_invoice_payment_date``
+        (catch-up loop), so a missed cron run or a backdated contract never
+        leaves a gap.  An installment is due when
+        ``period date - reminder days <= today`` and the period is inside the
+        contract.  PDC cheques are linked automatically.
         """
-        # today_date = datetime.date(2023, 8, 1)
         today_date = fields.Date.today()
-        reminder_days = (
-            self.env["ir.config_parameter"]
-            .sudo()
-            .get_param("rental_management.reminder_days")
-        )
-        invoice_post_type = (
-            self.env["ir.config_parameter"]
-            .sudo()
-            .get_param("rental_management.invoice_post_type")
-        )
         tenancy_contracts = (
             self.env["tenancy.details"]
             .sudo()
@@ -1888,120 +2364,13 @@ class TenancyDetails(models.Model):
                 [
                     ("contract_type", "=", "running_contract"),
                     ("payment_term", "=", "monthly"),
-                    ("final_rent_unit", "=", "Month"),
                     ("type", "=", "automatic"),
                 ]
             )
+            # ``rent_unit`` is computed (final_rent_unit or property unit)
+            .filtered(lambda c: c.rent_unit == "Month")
         )
-        for rec in tenancy_contracts:
-            if (
-                rec.contract_type == "running_contract"
-                and rec.payment_term == "monthly"
-            ):
-                if today_date < rec.end_date:
-                    invoice_date = rec.last_invoice_payment_date + relativedelta(
-                        months=1
-                    )
-                    next_invoice_date = (
-                        rec.last_invoice_payment_date
-                        + relativedelta(months=1)
-                        - relativedelta(days=int(reminder_days))
-                    )
-                    if today_date == next_invoice_date:
-                        record = {
-                            "product_id": rec.installment_item_id.id,
-                            "name": "Installment of " + rec.property_id.name,
-                            "quantity": 1,
-                            "price_unit": rec.total_rent,
-                            "tax_ids": rec.tax_ids.ids if rec.instalment_tax else False,
-                        }
-                        invoice_lines = [(0, 0, record)]
-                        if (
-                            rec.is_extra_service
-                            and rec.extra_service_invoice == "merge"
-                        ):
-                            for line in rec.extra_services_ids.filtered(
-                                lambda line: line.service_type == "monthly"
-                            ):
-                                if line.service_type == "monthly":
-                                    invoice_lines.append(
-                                        (
-                                            0,
-                                            0,
-                                            {
-                                                "product_id": line.service_id.id,
-                                                "name": "Service Type : Recurring"
-                                                + "\n"
-                                                + f"Service : {line.service_id.name}",
-                                                "quantity": 1,
-                                                "price_unit": line.price,
-                                                "tax_ids": rec.tax_ids.ids
-                                                if rec.service_tax
-                                                else False,
-                                            },
-                                        )
-                                    )
-                        if (
-                            rec.is_maintenance_service
-                            and rec.maintenance_rent_type == "recurring"
-                            and rec.maintenance_service_invoice == "merge"
-                        ):
-                            invoice_lines.append(
-                                (
-                                    0,
-                                    0,
-                                    {
-                                        "product_id": rec.maintenance_item_id.id,
-                                        "name": "Recurring Monthly Maintenance of "
-                                        + rec.property_id.name,
-                                        "quantity": 1,
-                                        "price_unit": rec.total_maintenance,
-                                    },
-                                )
-                            )
-                        invoice_id = (
-                            self.env["account.move"]
-                            .sudo()
-                            .create(
-                                {
-                                    "partner_id": rec.tenancy_id.id,
-                                    "move_type": "out_invoice",
-                                    "invoice_date": invoice_date,
-                                    "invoice_line_ids": invoice_lines,
-                                    "tenancy_id": rec.id,
-                                }
-                            )
-                        )
-                        if invoice_post_type == "automatically":
-                            invoice_id.action_post()
-                        rec.last_invoice_payment_date = invoice_id.invoice_date
-                        # Automatically link PDC cheques to newly created invoice
-                        if rec.pdc_enabled and rec.pdc_generated:
-                            rec.action_update_pdc_invoice_links()
-                        self.env["rent.invoice"].create(
-                            {
-                                "tenancy_id": rec.id,
-                                "type": "rent",
-                                "invoice_date": invoice_date,
-                                "description": "Installment of " + rec.property_id.name,
-                                "rent_invoice_id": invoice_id.id,
-                                "amount": invoice_id.amount_total,
-                                "rent_amount": self.total_rent,
-                            }
-                        )
-                        # Process Separate Invoice
-                        if (
-                            rec.is_maintenance_service
-                            and rec.maintenance_service_invoice == "separate"
-                        ):
-                            rec._process_separate_invoices(maintenance=True)
-                        if (
-                            rec.is_extra_service
-                            and rec.extra_service_invoice == "separate"
-                        ):
-                            rec._process_separate_invoices(utility=True)
-                        # Send Reminder
-                        rec.action_send_tenancy_reminder()
+        tenancy_contracts._generate_due_installment_invoices(today=today_date)
 
     # Expire Contract Scheduler
     @api.model
@@ -2035,10 +2404,10 @@ class TenancyDetails(models.Model):
 
         expiring_contracts = all_running.filtered(
             lambda c: (
-                c.end_date
-                and c.days_left > 0
-                and c.days_left <= reminder_threshold
-                and not c.is_expiry_reminder_sent
+                    c.end_date
+                    and c.days_left > 0
+                    and c.days_left <= reminder_threshold
+                    and not c.is_expiry_reminder_sent
             )
         )
 
@@ -2054,9 +2423,9 @@ class TenancyDetails(models.Model):
         # Reset for extended contracts
         reminded_contracts = all_running.filtered(
             lambda c: (
-                c.is_expiry_reminder_sent
-                and c.end_date
-                and (c.days_left > reminder_threshold or c.days_left <= 0)
+                    c.is_expiry_reminder_sent
+                    and c.end_date
+                    and (c.days_left > reminder_threshold or c.days_left <= 0)
             )
         )
 
@@ -2092,9 +2461,9 @@ class TenancyDetails(models.Model):
 
         # Send to responsible user
         if (
-            self.responsible_id
-            and self.responsible_id.partner_id
-            and self.responsible_id.partner_id.email
+                self.responsible_id
+                and self.responsible_id.partner_id
+                and self.responsible_id.partner_id.email
         ):
             template.send_mail(
                 self.id,
@@ -2144,8 +2513,8 @@ class TenancyDetails(models.Model):
         )
         for rec in tenancy_contracts:
             if (
-                rec.contract_type == "running_contract"
-                and rec.payment_term == "quarterly"
+                    rec.contract_type == "running_contract"
+                    and rec.payment_term == "quarterly"
             ):
                 if today_date < rec.end_date:
                     invoice_date = rec.last_invoice_payment_date + relativedelta(
@@ -2153,9 +2522,9 @@ class TenancyDetails(models.Model):
                     )
                     next_next_invoice_date = invoice_date + relativedelta(months=3)
                     next_invoice_date = (
-                        rec.last_invoice_payment_date
-                        + relativedelta(months=3)
-                        - relativedelta(days=int(reminder_days))
+                            rec.last_invoice_payment_date
+                            + relativedelta(months=3)
+                            - relativedelta(days=int(reminder_days))
                     )
                     if rec.end_date < next_next_invoice_date:
                         delta = relativedelta(next_next_invoice_date, rec.end_date)
@@ -2172,11 +2541,11 @@ class TenancyDetails(models.Model):
                         }
                         invoice_lines = [(0, 0, record)]
                         if (
-                            rec.is_extra_service
-                            and rec.extra_service_invoice == "merge"
+                                rec.is_extra_service
+                                and rec.extra_service_invoice == "merge"
                         ):
                             for line in rec.extra_services_ids.filtered(
-                                lambda line: line.service_type == "monthly"
+                                    lambda line: line.service_type == "monthly"
                             ):
                                 invoice_lines.append(
                                     (
@@ -2185,8 +2554,8 @@ class TenancyDetails(models.Model):
                                         {
                                             "product_id": line.service_id.id,
                                             "name": "Service Type : Quarterly"
-                                            + "\n"
-                                            + f"Service : {line.service_id.name}",
+                                                    + "\n"
+                                                    + f"Service : {line.service_id.name}",
                                             "quantity": (3 - diff),
                                             "price_unit": line.price * (3 - diff),
                                             "tax_ids": rec.tax_ids.ids
@@ -2196,9 +2565,9 @@ class TenancyDetails(models.Model):
                                     )
                                 )
                         if (
-                            rec.is_maintenance_service
-                            and rec.maintenance_rent_type == "recurring"
-                            and rec.maintenance_service_invoice == "merge"
+                                rec.is_maintenance_service
+                                and rec.maintenance_rent_type == "recurring"
+                                and rec.maintenance_service_invoice == "merge"
                         ):
                             invoice_lines.append(
                                 (
@@ -2207,10 +2576,10 @@ class TenancyDetails(models.Model):
                                     {
                                         "product_id": rec.maintenance_item_id.id,
                                         "name": "Recurring Quarterly Maintenance of "
-                                        + rec.property_id.name,
+                                                + rec.property_id.name,
                                         "quantity": (3 - diff),
                                         "price_unit": rec.total_maintenance
-                                        * (3 - diff),
+                                                      * (3 - diff),
                                     },
                                 )
                             )
@@ -2229,35 +2598,34 @@ class TenancyDetails(models.Model):
                         invoice_id.tenancy_id = rec.id
                         if invoice_post_type == "automatically":
                             invoice_id.action_post()
-                        rec.last_invoice_payment_date = invoice_id.invoice_date
+                        rec.last_invoice_payment_date = invoice_id.rent_period_date or invoice_id.invoice_date
                         # Automatically link PDC cheques to newly created invoice
-                        if rec.pdc_enabled and rec.pdc_generated:
-                            rec.action_update_pdc_invoice_links()
+                        rec._link_pdc_cheques_to_rent_invoices()
                         rent_invoice = {
                             "tenancy_id": rec.id,
                             "type": "rent",
                             "invoice_date": invoice_date,
                             "description": "Quarterly Installment of "
-                            + rec.property_id.name,
+                                           + rec.property_id.name,
                             "rent_invoice_id": invoice_id.id,
                             "amount": invoice_id.amount_total,
-                            "rent_amount": self.total_rent * (3 - diff),
+                            "rent_amount": rec.total_rent * (3 - diff),
                         }
                         self.env["rent.invoice"].create(rent_invoice)
                         # Process Separate Invoice
                         if (
-                            rec.is_maintenance_service
-                            and rec.maintenance_service_invoice == "separate"
+                                rec.is_maintenance_service
+                                and rec.maintenance_service_invoice == "separate"
                         ):
                             rec._process_separate_invoices(
-                                maintenance=True, quarter_qty=(3 - diff)
+                                maintenance=True, quarter_qty=(3 - diff), invoice_date=invoice_date
                             )
                         if (
-                            rec.is_extra_service
-                            and rec.extra_service_invoice == "separate"
+                                rec.is_extra_service
+                                and rec.extra_service_invoice == "separate"
                         ):
                             rec._process_separate_invoices(
-                                utility=True, quarter_qty=(3 - diff)
+                                utility=True, quarter_qty=(3 - diff), invoice_date=invoice_date
                             )
                         # Send Reminder
                         rec.action_send_tenancy_reminder()
@@ -2296,9 +2664,9 @@ class TenancyDetails(models.Model):
             if today_date < rec.end_date:
                 invoice_date = rec.last_invoice_payment_date + relativedelta(years=1)
                 next_invoice_date = (
-                    rec.last_invoice_payment_date
-                    + relativedelta(years=1)
-                    - relativedelta(days=int(reminder_days))
+                        rec.last_invoice_payment_date
+                        + relativedelta(years=1)
+                        - relativedelta(days=int(reminder_days))
                 )
                 if today_date == next_invoice_date:
                     record = {
@@ -2311,7 +2679,7 @@ class TenancyDetails(models.Model):
                     invoice_lines = [(0, 0, record)]
                     if rec.is_extra_service and rec.extra_service_invoice == "merge":
                         for line in rec.extra_services_ids.filtered(
-                            lambda line: line.service_type == "monthly"
+                                lambda line: line.service_type == "monthly"
                         ):
                             invoice_lines.append(
                                 (
@@ -2320,8 +2688,8 @@ class TenancyDetails(models.Model):
                                     {
                                         "product_id": line.service_id.id,
                                         "name": "Service Type : Recurring"
-                                        + "\n"
-                                        + f"Service : {line.service_id.name}",
+                                                + "\n"
+                                                + f"Service : {line.service_id.name}",
                                         "quantity": 1,
                                         "price_unit": line.price,
                                         "tax_ids": rec.tax_ids.ids
@@ -2332,9 +2700,9 @@ class TenancyDetails(models.Model):
                             )
 
                     if (
-                        rec.is_maintenance_service
-                        and rec.maintenance_rent_type == "recurring"
-                        and rec.maintenance_service_invoice == "merge"
+                            rec.is_maintenance_service
+                            and rec.maintenance_rent_type == "recurring"
+                            and rec.maintenance_service_invoice == "merge"
                     ):
                         invoice_lines.append(
                             (
@@ -2343,7 +2711,7 @@ class TenancyDetails(models.Model):
                                 {
                                     "product_id": rec.maintenance_item_id.id,
                                     "name": "Recurring Monthly Maintenance of "
-                                    + rec.property_id.name,
+                                            + rec.property_id.name,
                                     "quantity": 1,
                                     "price_unit": rec.total_maintenance,
                                 },
@@ -2364,10 +2732,9 @@ class TenancyDetails(models.Model):
                     )
                     if invoice_post_type == "automatically":
                         invoice_id.action_post()
-                    rec.last_invoice_payment_date = invoice_id.invoice_date
+                    rec.last_invoice_payment_date = invoice_id.rent_period_date or invoice_id.invoice_date
                     # Automatically link PDC cheques to newly created invoice
-                    if rec.pdc_enabled and rec.pdc_generated:
-                        rec.action_update_pdc_invoice_links()
+                    rec._link_pdc_cheques_to_rent_invoices()
                     rent_invoice = {
                         "tenancy_id": rec.id,
                         "type": "rent",
@@ -2375,17 +2742,17 @@ class TenancyDetails(models.Model):
                         "description": "Installment of " + rec.property_id.name,
                         "rent_invoice_id": invoice_id.id,
                         "amount": invoice_id.amount_total,
-                        "rent_amount": self.total_rent,
+                        "rent_amount": rec.total_rent,
                     }
                     self.env["rent.invoice"].create(rent_invoice)
                     # Process Separate Invoice
                     if (
-                        rec.is_maintenance_service
-                        and rec.maintenance_service_invoice == "separate"
+                            rec.is_maintenance_service
+                            and rec.maintenance_service_invoice == "separate"
                     ):
-                        rec._process_separate_invoices(maintenance=True)
+                        rec._process_separate_invoices(maintenance=True, invoice_date=invoice_date)
                     if rec.is_extra_service and rec.extra_service_invoice == "separate":
-                        rec._process_separate_invoices(utility=True)
+                        rec._process_separate_invoices(utility=True, invoice_date=invoice_date)
                     # Send Reminder
                     rec.action_send_tenancy_reminder()
 
@@ -2450,8 +2817,8 @@ class TenancyDetails(models.Model):
         )
         for rec in tenancy_contracts:
             if (
-                rec.contract_type == "running_contract"
-                and rec.payment_term == "bi_monthly"
+                    rec.contract_type == "running_contract"
+                    and rec.payment_term == "bi_monthly"
             ):
                 if today_date < rec.end_date:
                     invoice_date = rec.last_invoice_payment_date + relativedelta(
@@ -2459,9 +2826,9 @@ class TenancyDetails(models.Model):
                     )
                     next_next_invoice_date = invoice_date + relativedelta(months=2)
                     next_invoice_date = (
-                        rec.last_invoice_payment_date
-                        + relativedelta(months=2)
-                        - relativedelta(days=int(reminder_days))
+                            rec.last_invoice_payment_date
+                            + relativedelta(months=2)
+                            - relativedelta(days=int(reminder_days))
                     )
                     if rec.end_date < next_next_invoice_date:
                         delta = relativedelta(next_next_invoice_date, rec.end_date)
@@ -2478,11 +2845,11 @@ class TenancyDetails(models.Model):
                         }
                         invoice_lines = [(0, 0, record)]
                         if (
-                            rec.is_extra_service
-                            and rec.extra_service_invoice == "merge"
+                                rec.is_extra_service
+                                and rec.extra_service_invoice == "merge"
                         ):
                             for line in rec.extra_services_ids.filtered(
-                                lambda line: line.service_type == "monthly"
+                                    lambda line: line.service_type == "monthly"
                             ):
                                 invoice_lines.append(
                                     (
@@ -2491,8 +2858,8 @@ class TenancyDetails(models.Model):
                                         {
                                             "product_id": line.service_id.id,
                                             "name": "Service Type : Bi-Monthly"
-                                            + "\n"
-                                            + f"Service : {line.service_id.name}",
+                                                    + "\n"
+                                                    + f"Service : {line.service_id.name}",
                                             "quantity": (2 - diff),
                                             "price_unit": line.price * (2 - diff),
                                             "tax_ids": rec.tax_ids.ids
@@ -2502,9 +2869,9 @@ class TenancyDetails(models.Model):
                                     )
                                 )
                         if (
-                            rec.is_maintenance_service
-                            and rec.maintenance_rent_type == "recurring"
-                            and rec.maintenance_service_invoice == "merge"
+                                rec.is_maintenance_service
+                                and rec.maintenance_rent_type == "recurring"
+                                and rec.maintenance_service_invoice == "merge"
                         ):
                             invoice_lines.append(
                                 (
@@ -2513,10 +2880,10 @@ class TenancyDetails(models.Model):
                                     {
                                         "product_id": rec.maintenance_item_id.id,
                                         "name": "Recurring Bi-Monthly Maintenance of "
-                                        + rec.property_id.name,
+                                                + rec.property_id.name,
                                         "quantity": (2 - diff),
                                         "price_unit": rec.total_maintenance
-                                        * (2 - diff),
+                                                      * (2 - diff),
                                     },
                                 )
                             )
@@ -2535,35 +2902,34 @@ class TenancyDetails(models.Model):
                         invoice_id.tenancy_id = rec.id
                         if invoice_post_type == "automatically":
                             invoice_id.action_post()
-                        rec.last_invoice_payment_date = invoice_id.invoice_date
+                        rec.last_invoice_payment_date = invoice_id.rent_period_date or invoice_id.invoice_date
                         # Automatically link PDC cheques to newly created invoice
-                        if rec.pdc_enabled and rec.pdc_generated:
-                            rec.action_update_pdc_invoice_links()
+                        rec._link_pdc_cheques_to_rent_invoices()
                         rent_invoice = {
                             "tenancy_id": rec.id,
                             "type": "rent",
                             "invoice_date": invoice_date,
                             "description": "Bi-Monthly Installment of "
-                            + rec.property_id.name,
+                                           + rec.property_id.name,
                             "rent_invoice_id": invoice_id.id,
                             "amount": invoice_id.amount_total,
-                            "rent_amount": self.total_rent * (2 - diff),
+                            "rent_amount": rec.total_rent * (2 - diff),
                         }
                         self.env["rent.invoice"].create(rent_invoice)
                         # Process Separate Invoice
                         if (
-                            rec.is_maintenance_service
-                            and rec.maintenance_service_invoice == "separate"
+                                rec.is_maintenance_service
+                                and rec.maintenance_service_invoice == "separate"
                         ):
                             rec._process_separate_invoices(
-                                maintenance=True, quarter_qty=(2 - diff)
+                                maintenance=True, quarter_qty=(2 - diff), invoice_date=invoice_date
                             )
                         if (
-                            rec.is_extra_service
-                            and rec.extra_service_invoice == "separate"
+                                rec.is_extra_service
+                                and rec.extra_service_invoice == "separate"
                         ):
                             rec._process_separate_invoices(
-                                utility=True, quarter_qty=(2 - diff)
+                                utility=True, quarter_qty=(2 - diff), invoice_date=invoice_date
                             )
                         # Send Reminder
                         rec.action_send_tenancy_reminder()
@@ -2606,8 +2972,8 @@ class TenancyDetails(models.Model):
         for rec in self:
             agreement_data = ""
             if (
-                rec.agreement_template_id
-                and rec.agreement_template_id.template_variable_ids
+                    rec.agreement_template_id
+                    and rec.agreement_template_id.template_variable_ids
             ):
                 body = rec.agreement_template_id.agreement
                 variable_dict = {}
@@ -2628,8 +2994,8 @@ class TenancyDetails(models.Model):
                     body = body.replace(data, str(variable_dict.get(data)))
                 agreement_data = body
             elif (
-                rec.agreement_template_id
-                and not rec.agreement_template_id.template_variable_ids
+                    rec.agreement_template_id
+                    and not rec.agreement_template_id.template_variable_ids
             ):
                 agreement_data = rec.agreement_template_id.agreement
             rec.agreement = agreement_data
@@ -2734,7 +3100,7 @@ class TenancyDetails(models.Model):
 
             if contract.is_extra_service and contract.extra_service_invoice == "merge":
                 for line in contract.extra_services_ids.filtered(
-                    lambda l: l.service_type == "monthly"
+                        lambda l: l.service_type == "monthly"
                 ):
                     invoice_lines.append(
                         (
@@ -2753,9 +3119,9 @@ class TenancyDetails(models.Model):
                     )
 
             if (
-                contract.is_maintenance_service
-                and contract.maintenance_rent_type == "recurring"
-                and contract.maintenance_service_invoice == "merge"
+                    contract.is_maintenance_service
+                    and contract.maintenance_rent_type == "recurring"
+                    and contract.maintenance_service_invoice == "merge"
             ):
                 invoice_lines.append(
                     (
@@ -2790,8 +3156,7 @@ class TenancyDetails(models.Model):
             # Update contract info and create rent invoice record
             contract.last_invoice_payment_date = invoice.invoice_date
             # Automatically link PDC cheques to newly created invoice
-            if contract.pdc_enabled and contract.pdc_generated:
-                contract.action_update_pdc_invoice_links()
+            contract._link_pdc_cheques_to_rent_invoices()
             self.env["rent.invoice"].create(
                 {
                     "tenancy_id": contract.id,
@@ -2806,16 +3171,16 @@ class TenancyDetails(models.Model):
 
             # Separate Invoices (if needed)
             if (
-                contract.is_maintenance_service
-                and contract.maintenance_service_invoice == "separate"
+                    contract.is_maintenance_service
+                    and contract.maintenance_service_invoice == "separate"
             ):
-                contract._process_separate_invoices(maintenance=True)
+                contract._process_separate_invoices(maintenance=True, invoice_date=invoice_date)
 
             if (
-                contract.is_extra_service
-                and contract.extra_service_invoice == "separate"
+                    contract.is_extra_service
+                    and contract.extra_service_invoice == "separate"
             ):
-                contract._process_separate_invoices(utility=True)
+                contract._process_separate_invoices(utility=True, invoice_date=invoice_date)
 
             # Send reminder
             contract.action_send_tenancy_reminder()
@@ -2842,11 +3207,11 @@ class TenancyDetails(models.Model):
                     [("rent_contract_invoice_id", "=", invoice.id)], limit=1
                 )
                 if (
-                    not previous_penalty
-                    and invoice.type in ["rent", "full_rent"]
-                    and invoice.rent_invoice_id
-                    and invoice.rent_invoice_id.state == "posted"
-                    and invoice.rent_invoice_id.amount_residual > 0
+                        not previous_penalty
+                        and invoice.type in ["rent", "full_rent"]
+                        and invoice.rent_invoice_id
+                        and invoice.rent_invoice_id.state == "posted"
+                        and invoice.rent_invoice_id.amount_residual > 0
                 ):
                     invoice_due_date = (
                         invoice.rent_invoice_id.invoice_date_due
@@ -2858,8 +3223,8 @@ class TenancyDetails(models.Model):
                     )
                     if penalty_date <= today:
                         penalty_amount = (
-                            invoice.rent_invoice_id.amount_residual * penalty_percentage
-                        ) / 100
+                                                 invoice.rent_invoice_id.amount_residual * penalty_percentage
+                                         ) / 100
                         penalty_data = {
                             "rent_contract_id": contract.id,
                             "customer_id": contract.tenancy_id.id,
@@ -2964,6 +3329,7 @@ class TenancyExtraServiceLine(models.Model):
         }
         self.env["rent.invoice"].create(rent_invoice)
 
+
 class TenancyFinalMaintenanceLine(models.Model):
     _name = "tenancy.final.maintenance.line"
     _description = "Final Statement — Maintenance/Repair Charge"
@@ -3046,8 +3412,8 @@ class AgreementTemplate(models.Model):
             delete_var += deleted_var
             keep_var += existing_var - deleted_var
             rec.template_variable_ids = [
-                (3, to_remove.id) for to_remove in delete_var
-            ] + [(0, 0, vals) for vals in created_var]
+                                            (3, to_remove.id) for to_remove in delete_var
+                                        ] + [(0, 0, vals) for vals in created_var]
 
 
 # Agreement Variable

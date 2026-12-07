@@ -5,6 +5,7 @@ from . import property_details
 from . import res_partner
 from . import rent_contract
 from . import rent_invoice
+from . import early_termination
 from . import maintenance
 from . import sale_contract
 from . import res_config
@@ -25,3 +26,14 @@ from . import occupy_details_dual_approval
 from . import tenancy_approval
 from . import property_assignment
 from . import property_handover_material
+from . import final_statement
+from . import property_head_lease
+from . import property_asset
+from . import utility_consumption
+from . import property_decommission
+from . import property_access_type
+from . import property_asset_custody
+from . import rental_outstanding_report
+from . import account_move_invoice_date
+from . import rent_invoice_period
+from . import rental_tenant_ledger

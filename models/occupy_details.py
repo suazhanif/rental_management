@@ -176,8 +176,8 @@ class OccupyDetails(models.Model):
     def _compute_is_material_handover_applicable(self):
         for rec in self:
             rec.is_material_handover_applicable = (
-                rec.partner_type == "company"
-                and rec.sale_lease in ("employee_family", "bachelor")
+                    rec.partner_type == "company"
+                    and rec.sale_lease in ("employee_family", "bachelor")
             )
 
     # Create
@@ -186,7 +186,7 @@ class OccupyDetails(models.Model):
         for vals in vals_list:
             if vals.get("occupy_seq", "New") == "New":
                 vals["occupy_seq"] = (
-                    self.env["ir.sequence"].next_by_code("occupy.details") or "New"
+                        self.env["ir.sequence"].next_by_code("occupy.details") or "New"
                 )
         return super(OccupyDetails, self).create(vals_list)
 
@@ -218,9 +218,9 @@ class OccupyDetails(models.Model):
     def _check_dates(self):
         for rec in self:
             if (
-                rec.expected_end_date
-                and rec.start_date
-                and rec.expected_end_date < rec.start_date
+                    rec.expected_end_date
+                    and rec.start_date
+                    and rec.expected_end_date < rec.start_date
             ):
                 raise ValidationError(_("Expected end date must be after start date"))
 
@@ -317,6 +317,7 @@ class OccupyDetails(models.Model):
                     rec.bed_id.write({"state": "available"})
         return super(OccupyDetails, self).unlink()
 
+
 class OccupyMaterialLine(models.Model):
     """Material handover line stored against the occupy contract"""
 
@@ -332,3 +333,30 @@ class OccupyMaterialLine(models.Model):
     start_date = fields.Date(string="Handover Date")
     end_date = fields.Date(string="Replacement Due Date")
     note = fields.Char(string="Note")
+
+
+class OccupyDetailsShiftInfo(models.Model):
+    _inherit = "occupy.details"
+
+    shift_out_id = fields.Many2one("shift.occupy", string="Shift Record", readonly=True, copy=False)
+    shifted_to_occupy_id = fields.Many2one(
+        "occupy.details", string="Shifted To Contract", readonly=True, copy=False)
+    shifted_to_property_id = fields.Many2one(
+        related="shifted_to_occupy_id.property_id", string="Shifted To Property")
+    shift_out_date = fields.Date(related="shift_out_id.shift_date", string="Shift Date")
+    shift_out_reason = fields.Text(related="shift_out_id.shift_reason", string="Shift Reason")
+    shift_in_id = fields.Many2one("shift.occupy", string="Shifted In By", readonly=True, copy=False)
+    shifted_from_occupy_id = fields.Many2one(
+        "occupy.details", string="Shifted From Contract", readonly=True, copy=False)
+
+class OccupyDetailsVacateLocation(models.Model):
+    _inherit = "occupy.details"
+
+    vacate_reason = fields.Text(string="Vacate Reason", tracking=True, copy=False)
+    location_info = fields.Html(
+        string="Location", compute="_compute_location_info", sanitize=False)
+
+    @api.depends("property_id", "bed_id")
+    def _compute_location_info(self):
+        for rec in self:
+            rec.location_info = rec.property_id._get_location_html(rec.bed_id)
