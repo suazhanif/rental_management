@@ -39,6 +39,11 @@
                   action="action_property_sub_project"
                   groups="rental_management.property_rental_manager,rental_management.property_rental_officer"
                   sequence="3"/>
+         <menuitem name="Head Lease Payments"
+                  id="menu_property_head_lease_payment"
+                  action="action_property_head_lease_payment"
+                  groups="rental_management.property_rental_manager,rental_management.property_rental_officer"
+                  sequence="5"/>
         <!-- Property Menu -->
         <menuitem name="Properties"
                   id="menu_property_details"

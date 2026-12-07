@@ -1,0 +1,365 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+        <!-- Compound form: "Under Head Lease" toggle + Head Lease tab -->
+        <record id="view_property_project_head_lease_inherit" model="ir.ui.view">
+            <field name="name">property.project.form.head.lease.inherit</field>
+            <field name="model">property.project</field>
+            <field name="inherit_id" ref="rental_management.property_project_view_form"/>
+            <field name="arch" type="xml">
+                <!-- Toggle next to "Has Buildings" -->
+                <xpath expr="//label[@for='is_sub_project']/.." position="after">
+                    <span class="ms-4">
+                        <field name="is_head_lease"/>
+                        <label for="is_head_lease"/>
+                    </span>
+                </xpath>
+
+                <!-- Expiry banner -->
+                <xpath expr="//div[@name='button_box']" position="before">
+                    <field name="head_lease_state" invisible="1"/>
+                    <div class="alert alert-warning text-center mb-2" role="alert"
+                         invisible="head_lease_state != 'expiring'">
+                        Head lease ends on
+                        <strong>
+                            <field name="head_lease_end_date" readonly="1"/>
+                        </strong>
+                        (
+                        <field name="head_lease_days_left" readonly="1" class="oe_inline"/>
+                        days left).
+                    </div>
+                    <div class="alert alert-danger text-center mb-2" role="alert"
+                         invisible="head_lease_state != 'expired'">
+                        Head lease expired on
+                        <strong>
+                            <field name="head_lease_end_date" readonly="1"/>
+                        </strong>
+                        .
+                    </div>
+                </xpath>
+
+                <xpath expr="//notebook/page[@name='basic_details']" position="after">
+                    <page name="head_lease" string="Head Lease" invisible="not is_head_lease">
+                        <group>
+                            <group string="Lease Contract">
+                                <field name="head_lease_ref"/>
+                                <field name="head_lease_lessor_id"
+                                       options="{'no_quick_create': True}"
+                                       required="is_head_lease"/>
+                                <field name="head_lease_lessor_contact_id"
+                                       invisible="not head_lease_lessor_id"
+                                       options="{'no_quick_create': True}"/>
+                                <field name="head_lease_lessor_phone" widget="phone"
+                                       invisible="not head_lease_lessor_id"/>
+                                <field name="head_lease_lessor_email" widget="email"
+                                       invisible="not head_lease_lessor_id"/>
+                                <field name="head_lease_signing_date"/>
+                                <field name="head_lease_registration_no"/>
+                                <field name="head_lease_registration_date"/>
+                                <field name="head_lease_document_name" invisible="1"/>
+                                <field name="head_lease_document" filename="head_lease_document_name"
+                                       widget="binary"/>
+                            </group>
+                            <group string="Lease Term">
+                                <field name="head_lease_start_date"/>
+                                <field name="head_lease_end_date" required="is_head_lease"/>
+                                <field name="head_lease_duration"/>
+                                <field name="head_lease_days_left"/>
+                                <label for="head_lease_notice_days"/>
+                                <div>
+                                    <field name="head_lease_notice_days" class="oe_inline"/>
+                                    days
+                                </div>
+                                <field name="head_lease_notice_deadline"
+                                       invisible="not head_lease_notice_deadline"/>
+                                <field name="head_lease_renewal_option"/>
+                                <field name="head_lease_renewal_terms"
+                                       invisible="head_lease_renewal_option in (False, 'none')"/>
+                            </group>
+                        </group>
+                        <group>
+                            <group string="Financial Terms">
+                                <field name="head_lease_amount"/>
+                                <field name="head_lease_rent_frequency"/>
+                                <field name="head_lease_annual_rent"/>
+                                <field name="head_lease_payment_method"/>
+                                <field name="head_lease_installments"
+                                       invisible="head_lease_payment_method != 'cheque'"/>
+                                <field name="head_lease_deposit"/>
+                                <field name="head_lease_escalation_percent"/>
+                                <field name="head_lease_escalation_start"
+                                       invisible="not head_lease_escalation_percent"/>
+                                <label for="head_lease_rent_free_days"/>
+                                <div>
+                                    <field name="head_lease_rent_free_days" class="oe_inline"/>
+                                    days
+                                </div>
+                            </group>
+                            <group string="Usage &amp; Responsibilities">
+                                <field name="head_lease_permitted_use"/>
+                                <field name="head_lease_leased_area"/>
+                                <field name="head_lease_maintenance_by"/>
+                                <field name="head_lease_utilities_by"/>
+                                <field name="head_lease_sublet_allowed"/>
+                                <field name="head_lease_insurance_required"/>
+                            </group>
+                        </group>
+                        <group>
+                            <group string="Expiry Reminder">
+                                <label for="head_lease_reminder_days"/>
+                                <div>
+                                    <field name="head_lease_reminder_days" class="oe_inline"/>
+                                    days before end date
+                                </div>
+                                <field name="head_lease_reminder_date"/>
+                                <field name="head_lease_reminder_sent"/>
+                                <field name="head_lease_reminder_sent_date"
+                                       invisible="not head_lease_reminder_sent"/>
+                                <button name="action_send_head_lease_reminder" type="object"
+                                        string="Send Reminder Now" icon="fa-envelope"
+                                        class="btn btn-secondary" colspan="2"
+                                        groups="rental_management.property_rental_manager"/>
+                                <div class="text-muted" colspan="2">
+                                    The reminder is emailed to the Assigned Officers of this compound
+                                    (Rental Managers if none are assigned).
+                                </div>
+                            </group>
+                            <group string="Other Documents">
+                                <field name="head_lease_attachment_ids" widget="many2many_binary"
+                                       nolabel="1" colspan="2"/>
+                            </group>
+                        </group>
+                        <field name="head_lease_note" placeholder="Lease notes..."/>
+                    </page>
+                    <page name="head_lease_payments" string="Lease Payments / Cheques"
+                          invisible="not is_head_lease">
+                        <div class="d-flex align-items-center mb-2">
+                            <button name="action_generate_head_lease_payments" type="object"
+                                    string="Generate Payment Schedule" icon="fa-calendar"
+                                    class="btn btn-secondary"
+                                    confirm="This replaces all 'Scheduled' lines with a schedule built from the lease term, rent amount and frequency. Continue?"/>
+                            <span class="text-muted ms-3">
+                                Builds one line per rent period from the Head Lease tab, or add cheques manually below.
+                            </span>
+                        </div>
+                        <field name="head_lease_payment_ids"
+                               context="{'default_project_id': id, 'default_payment_method': head_lease_payment_method or 'cheque', 'default_amount': head_lease_amount}">
+                            <list editable="bottom"
+                                  decoration-success="state == 'paid'"
+                                  decoration-danger="state == 'bounced' or is_overdue"
+                                  decoration-muted="state == 'cancel'"
+                                  decoration-info="state == 'issued'">
+                                <field name="sequence" widget="handle"/>
+                                <field name="period_from"/>
+                                <field name="period_to"/>
+                                <field name="period_label" optional="show"/>
+                                <field name="period_months" optional="hide"/>
+                                <field name="payment_method"/>
+                                <field name="cheque_no"/>
+                                <field name="cheque_date" optional="show"/>
+                                <field name="bank_id" optional="show" options="{'no_create': True}"/>
+                                <field name="due_date"/>
+                                <field name="amount" sum="Total"/>
+                                <field name="payment_date" optional="show"/>
+                                <field name="lessor_id" optional="hide"/>
+                                <field name="move_id" optional="hide"/>
+                                <field name="note" optional="show"/>
+                                <field name="document_name" column_invisible="1"/>
+                                <field name="document" filename="document_name" widget="binary" optional="hide"/>
+                                <field name="currency_id" column_invisible="1"/>
+                                <field name="is_overdue" column_invisible="1"/>
+                                <field name="state" widget="badge"
+                                       decoration-success="state == 'paid'"
+                                       decoration-danger="state == 'bounced'"
+                                       decoration-info="state == 'issued'"/>
+                                <button name="action_issue" type="object" string="Issue" icon="fa-paper-plane"
+                                        invisible="state not in ('draft', 'bounced') or not id"/>
+                                <button name="action_paid" type="object" string="Paid" icon="fa-check"
+                                        class="text-success" invisible="state not in ('draft', 'issued') or not id"/>
+                                <button name="action_bounced" type="object" string="Bounced" icon="fa-times"
+                                        class="text-danger" invisible="state != 'issued' or not id"/>
+                                <button name="action_reset_draft" type="object" icon="fa-undo" title="Reset"
+                                        invisible="state not in ('cancel', 'bounced') or not id"/>
+                            </list>
+                        </field>
+                        <group class="oe_subtotal_footer">
+                            <field name="head_lease_total_scheduled"/>
+                            <field name="head_lease_total_paid"/>
+                            <field name="head_lease_total_pending" class="oe_subtotal_footer_separator"/>
+                            <field name="head_lease_next_due_date"/>
+                        </group>
+                    </page>
+                </xpath>
+            </field>
+        </record>
+
+        <!-- Compound list: optional head-lease columns -->
+        <record id="view_property_project_list_head_lease_inherit" model="ir.ui.view">
+            <field name="name">property.project.list.head.lease.inherit</field>
+            <field name="model">property.project</field>
+            <field name="inherit_id" ref="rental_management.property_project_view_list"/>
+            <field name="arch" type="xml">
+                <field name="status" position="before">
+                    <field name="is_head_lease" optional="hide"/>
+                    <field name="head_lease_ref" optional="hide"/>
+                    <field name="head_lease_lessor_id" optional="hide"/>
+                    <field name="head_lease_end_date" optional="show"/>
+                    <field name="head_lease_notice_deadline" optional="hide"/>
+                </field>
+            </field>
+        </record>
+
+        <!-- Compound search: head-lease filters -->
+        <record id="view_property_project_search_head_lease_inherit" model="ir.ui.view">
+            <field name="name">property.project.search.head.lease.inherit</field>
+            <field name="model">property.project</field>
+            <field name="inherit_id" ref="rental_management.property_project_search_view"/>
+            <field name="arch" type="xml">
+                <xpath expr="//search/group" position="before">
+                    <filter string="Under Head Lease" name="head_lease"
+                            domain="[('is_head_lease', '=', True)]"/>
+                    <filter string="Head Lease Expiring (90 days)" name="head_lease_expiring"
+                            domain="[('is_head_lease', '=', True),
+                                     ('head_lease_end_date', '&gt;=', context_today().strftime('%Y-%m-%d')),
+                                     ('head_lease_end_date', '&lt;=', (context_today() + relativedelta(days=90)).strftime('%Y-%m-%d'))]"/>
+                    <filter string="Head Lease Expired" name="head_lease_expired"
+                            domain="[('is_head_lease', '=', True),
+                                     ('head_lease_end_date', '&lt;', context_today().strftime('%Y-%m-%d'))]"/>
+                    <separator/>
+                </xpath>
+            </field>
+        </record>
+    </data>
+    <!-- ============ Head Lease Payments (standalone) ============ -->
+    <record id="view_property_head_lease_payment_list" model="ir.ui.view">
+        <field name="name">property.head.lease.payment.list</field>
+        <field name="model">property.head.lease.payment</field>
+        <field name="arch" type="xml">
+            <list decoration-success="state == 'paid'"
+                  decoration-danger="state == 'bounced' or is_overdue"
+                  decoration-muted="state == 'cancel'"
+                  decoration-info="state == 'issued'">
+                <field name="project_id"/>
+                <field name="lessor_id"/>
+                <field name="head_lease_ref" optional="hide"/>
+                <field name="period_label"/>
+                <field name="payment_method"/>
+                <field name="cheque_no"/>
+                <field name="cheque_date" optional="show"/>
+                <field name="bank_id" optional="hide"/>
+                <field name="due_date"/>
+                <field name="amount" sum="Total"/>
+                <field name="payment_date" optional="show"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="is_overdue" column_invisible="1"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'paid'"
+                       decoration-danger="state == 'bounced'"
+                       decoration-info="state == 'issued'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_property_head_lease_payment_form" model="ir.ui.view">
+        <field name="name">property.head.lease.payment.form</field>
+        <field name="model">property.head.lease.payment</field>
+        <field name="arch" type="xml">
+            <form string="Head Lease Payment">
+                <header>
+                    <button name="action_issue" type="object" string="Mark Cheque Issued"
+                            class="btn-primary" invisible="state not in ('draft', 'bounced')"/>
+                    <button name="action_paid" type="object" string="Mark Paid / Cleared"
+                            class="btn-success" invisible="state not in ('draft', 'issued')"/>
+                    <button name="action_bounced" type="object" string="Bounced"
+                            class="btn-danger" invisible="state != 'issued'"/>
+                    <button name="action_cancel" type="object" string="Cancel"
+                            invisible="state in ('paid', 'cancel')"/>
+                    <button name="action_reset_draft" type="object" string="Reset to Scheduled"
+                            invisible="state not in ('cancel', 'bounced')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,issued,paid"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Lease">
+                            <field name="project_id" options="{'no_create': True}"/>
+                            <field name="head_lease_ref"/>
+                            <field name="lessor_id" options="{'no_quick_create': True}"/>
+                        </group>
+                        <group string="Period Covered">
+                            <field name="period_from"/>
+                            <field name="period_to"/>
+                            <field name="period_label"/>
+                            <field name="period_months"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Payment">
+                            <field name="payment_method"/>
+                            <field name="amount"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="due_date"/>
+                            <field name="payment_date"/>
+                            <field name="move_id" options="{'no_create': True}"/>
+                        </group>
+                        <group string="Cheque / Transfer Details">
+                            <field name="cheque_no"/>
+                            <field name="cheque_date" invisible="payment_method != 'cheque'"/>
+                            <field name="bank_id" options="{'no_create': True}"/>
+                            <field name="document_name" invisible="1"/>
+                            <field name="document" filename="document_name"/>
+                        </group>
+                    </group>
+                    <field name="note" placeholder="Note..."/>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_property_head_lease_payment_search" model="ir.ui.view">
+        <field name="name">property.head.lease.payment.search</field>
+        <field name="model">property.head.lease.payment</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="project_id"/>
+                <field name="lessor_id"/>
+                <field name="cheque_no"/>
+                <filter string="Scheduled" name="draft" domain="[('state', '=', 'draft')]"/>
+                <filter string="Cheque Issued" name="issued" domain="[('state', '=', 'issued')]"/>
+                <filter string="Paid" name="paid" domain="[('state', '=', 'paid')]"/>
+                <filter string="Bounced" name="bounced" domain="[('state', '=', 'bounced')]"/>
+                <separator/>
+                <filter string="Overdue" name="overdue"
+                        domain="[('state', 'in', ('draft', 'issued')), ('due_date', '&lt;', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter string="Due in 30 Days" name="due_30"
+                        domain="[('state', 'in', ('draft', 'issued')),
+                                     ('due_date', '&gt;=', context_today().strftime('%Y-%m-%d')),
+                                     ('due_date', '&lt;=', (context_today() + relativedelta(days=30)).strftime('%Y-%m-%d'))]"/>
+                <filter string="Due Date" name="filter_due_date" date="due_date"/>
+                <group>
+                    <filter string="Compound" name="group_project" context="{'group_by': 'project_id'}"/>
+                    <filter string="Lessor" name="group_lessor" context="{'group_by': 'lessor_id'}"/>
+                    <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                    <filter string="Due Month" name="group_due" context="{'group_by': 'due_date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_property_head_lease_payment" model="ir.actions.act_window">
+        <field name="name">Head Lease Payments</field>
+        <field name="res_model">property.head.lease.payment</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_property_head_lease_payment_search"/>
+        <field name="context">{'search_default_group_project': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Register a cheque / payment made to a compound lessor</p>
+            <p>Or open a compound under head lease and use "Generate Payment Schedule".</p>
+        </field>
+    </record>
+</odoo>

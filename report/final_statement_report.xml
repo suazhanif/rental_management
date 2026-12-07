@@ -85,6 +85,14 @@
                                     <span t-field="o.termination_type"/>
                                 </td>
                             </tr>
+                            <tr>
+                                <td style="padding:4px 8px;background:#faf8fa;font-weight:bold;border:1px solid #eee;">
+                                    Municipality Contract No.
+                                </td>
+                                <td colspan="3" style="padding:4px 8px;border:1px solid #eee;">
+                                    <span t-field="o.municipality_contract_no"/>
+                                </td>
+                            </tr>
                         </table>
 
                         <table style="width:100%;border-collapse:collapse;">
@@ -171,6 +179,14 @@
                                 </td>
                             </tr>
 
+                            <tr t-if="o.early_termination_credit">
+                                <td style="padding:4px;border:1px solid #eee;">Unused Rent Refund (Credit)</td>
+                                <td style="padding:4px;border:1px solid #eee;">Early termination</td>
+                                <td style="padding:4px;border:1px solid #eee;">
+                                    <span t-field="o.early_termination_credit"/>
+                                </td>
+                            </tr>
+
                             <tr>
                                 <td colspan="3"
                                     style="padding:4px;background:#faf8fa;font-weight:bold;border:1px solid #eee;">
@@ -195,14 +211,14 @@
 
                         <table style="width:100%;margin-top:60px;text-align:center;">
                             <tr>
-                                <td>_________________________</td>
-                                <td>______________________________</td>
-                                <td>____________________________</td>
+                                <td style="width:33%;">_________________________</td>
+                                <td style="width:33%;">_________________________</td>
+                                <td style="width:34%;">_________________________</td>
                             </tr>
                             <tr>
-                                <td>Leasing/Admin</td>
-                                <td>Maintenance In charge</td>
+                                <td>Leasing</td>
                                 <td>Accounts</td>
+                                <td>Tenant</td>
                             </tr>
                         </table>
                     </div>

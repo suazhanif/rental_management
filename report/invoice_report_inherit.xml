@@ -1,27 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <data>
+        <!-- Tenant / unit details printed under the customer address -->
+        <template id="invoice_tenant_details">
+            <div class="mt-1 small">
+                <div t-if="o.partner_id.phone">
+                    <i class="fa fa-phone me-1"/><span t-field="o.partner_id.phone"/>
+                </div>
+                <div t-if="o.partner_id.email">
+                    <i class="fa fa-envelope me-1"/><span t-field="o.partner_id.email"/>
+                </div>
+                <t t-set="unit" t-value="o.tenancy_property_id"/>
+                <t t-if="unit">
+                    <div class="mt-2" t-if="unit.property_project_id">
+                        <strong>Compound:</strong> <span t-esc="unit.property_project_id.name"/>
+                    </div>
+                    <div t-if="unit.subproject_id">
+                        <strong>Building:</strong> <span t-esc="unit.subproject_id.name"/>
+                    </div>
+                    <div>
+                        <strong>Unit:</strong> <span t-esc="unit.building_no or unit.name"/>
+                    </div>
+                </t>
+            </div>
+        </template>
+
         <template id="invoice_report_inherit" inherit_id="account.report_invoice_document">
+            <!-- Customer info: contact + compound / building / unit (all 3 address variants) -->
+            <xpath expr="//div[@name='address_not_same_as_shipping']/t[@t-set='address']" position="inside">
+                <t t-call="rental_management.invoice_tenant_details"/>
+            </xpath>
+            <xpath expr="//div[@name='address_same_as_shipping']/t[@t-set='address']" position="inside">
+                <t t-call="rental_management.invoice_tenant_details"/>
+            </xpath>
+            <xpath expr="//div[@name='no_shipping']/t[@t-set='address']" position="inside">
+                <t t-call="rental_management.invoice_tenant_details"/>
+            </xpath>
+
             <xpath expr="//div[@id='informations']" position="inside">
-                <div class="col-auto col-3 mw-100 mb-2" t-if="o.tenancy_property_id or o.sold_property_id">
-                    <strong>Property Name:</strong>
-                    <t t-if="o.tenancy_property_id">
-                        <p class="m-0" t-esc="o.tenancy_property_id.name"/>
-                    </t>
-                    <t t-if="o.sold_property_id">
-                        <p class="m-0" t-esc="o.sold_property_id.name"/>
-                    </t>
+                <div class="col-auto col-3 mw-100 mb-2" t-if="o.tenancy_property_id">
+                    <strong>Unit No.:</strong>
+                    <p class="m-0" t-esc="o.tenancy_property_id.building_no or o.tenancy_property_id.name"/>
+                    <p class="m-0 text-muted small" t-if="o.tenancy_property_id.subproject_id or o.tenancy_property_id.property_project_id">
+                        <t t-esc="', '.join(n for n in [o.tenancy_property_id.subproject_id.name, o.tenancy_property_id.property_project_id.name] if n)"/>
+                    </p>
+                </div>
+                <div class="col-auto col-3 mw-100 mb-2" t-if="o.sold_property_id">
+                    <strong>Property:</strong>
+                    <p class="m-0" t-esc="o.sold_property_id.name"/>
+                </div>
+                <!-- Agreement Period = contract start -> end -->
+                <div class="col-auto col-3 mw-100 mb-2" t-if="o.tenancy_id and o.tenancy_id.start_date">
+                    <strong>Agreement Period:</strong>
+                    <p class="m-0">
+                        From <span t-field="o.tenancy_id.start_date"/>
+                        To <span t-field="o.tenancy_id.end_date"/>
+                    </p>
                 </div>
                 <div class="col-auto col-3 mw-100 mb-2">
                     <t t-if="o.tenancy_id">
-                        <strong>Tenancy Contract</strong>
-                        <p class="m-0" t-esc="o.tenancy_id.tenancy_seq"/>
+                        <strong>Municipality Agreement No.</strong>
+                        <p class="m-0" t-esc="o.tenancy_id.municipality_agreement_no or '-'"/>
                     </t>
                     <t t-if="o.sold_id">
                         <strong>Sold Contract</strong>
                         <p t-esc="o.sold_id.sold_seq"/>
                     </t>
                 </div>
+            </xpath>
+
+            <!-- Column headers: "Unit Price" -> Monthly Rent / Amount, "Amount" -> Total Amount -->
+            <xpath expr="//th[@name='th_priceunit']/span" position="replace">
+                <span t-out="o.rent_price_label"/>
+            </xpath>
+            <xpath expr="//th[@name='th_subtotal']/span" position="replace">
+                <span>Total Amount</span>
+            </xpath>
+
+            <!-- Quantity column: show the period instead of the "Units" UoM -->
+            <xpath expr="//td[@name='td_quantity']/span[@t-field='line.product_uom_id']" position="attributes">
+                <attribute name="t-if">not line.rent_period_label</attribute>
+            </xpath>
+            <xpath expr="//td[@name='td_quantity']/span[@t-field='line.product_uom_id']" position="after">
+                <span t-if="line.rent_period_label" class="text-nowrap" t-esc="line.rent_period_label"/>
             </xpath>
         </template>
     </data>

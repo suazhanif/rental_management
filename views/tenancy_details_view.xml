@@ -173,7 +173,12 @@
                                 <field name="duration_type" widget="radio"
                                        readonly="contract_type != 'new_contract'" force_save="1"
                                        options="{'horizontal':True}" required="1"/>
+                                <field name="municipality_agreement_no"/>
                             </group>
+                            <!--                            <group>-->
+                            <!--                                <field name="municipality_contract_no"-->
+                            <!--                                       readonly="close_contract_state"/>-->
+                            <!--                            </group>-->
                         </group>
                         <group>
                             <group>
@@ -720,6 +725,8 @@
             <field name="arch" type="xml">
                 <list string="Rent" js_class="rental_contract_dashboard_list">
                     <field name="tenancy_seq"/>
+                    <field name="municipality_agreement_no" optional="show"/>
+<!--                    <field name="municipality_contract_no" optional="show"/>-->
                     <field name="property_id"/>
                     <field name="property_type"/>
                     <field name="property_subtype_id"/>
@@ -821,6 +828,7 @@
             <field name="arch" type="xml">
                 <search>
                     <field name="tenancy_seq"/>
+                    <field name="municipality_contract_no"/>
                     <field name="tenancy_id"/>
                     <field name="broker_id"/>
                     <field name="property_id"/>
