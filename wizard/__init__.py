@@ -23,6 +23,10 @@ from . import (
     outstanding_report_wizard,
     vacant_report_wizard,
     property_report_wizard,
-    tenancy_list_report_wizard
+    tenancy_list_report_wizard,
+    property_asset_template_apply,
+    property_asset_report_wizard,
+    property_decommission_wizard,
+    rental_tenant_ledger_wizard,
 
 )

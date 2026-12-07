@@ -4,6 +4,7 @@
 from dateutil.relativedelta import relativedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
+TERM_MONTHS = {"monthly": 1, "bi_monthly": 2, "quarterly": 3, "half_year": 6, "year": 12}
 
 
 class ContractWizard(models.TransientModel):
@@ -228,6 +229,70 @@ class ContractWizard(models.TransientModel):
         related="property_id.utility_electricity_account_no",
         string="Electricity Account No.",
     )
+
+    # Payment schedule preview
+    show_payment_schedule = fields.Boolean(compute="_compute_payment_schedule")
+    installment_count = fields.Integer(
+        string="No. of Installments", compute="_compute_payment_schedule")
+    installment_amount = fields.Monetary(
+        string="Amount per Installment", compute="_compute_payment_schedule")
+    installment_amount_taxed = fields.Monetary(
+        string="Amount per Installment (incl. Tax)", compute="_compute_payment_schedule")
+    last_installment_amount = fields.Monetary(
+        string="Last Installment", compute="_compute_payment_schedule")
+    contract_rent_total = fields.Monetary(
+        string="Total Rent for Duration", compute="_compute_payment_schedule")
+
+    @api.depends(
+        "total_rent", "rent_unit", "payment_term", "duration_id", "duration_type",
+        "total_days", "instalment_tax", "tax_ids",
+    )
+    def _compute_payment_schedule(self):
+        for rec in self:
+            per = last = total = 0.0
+            count = 0
+            rent = rec.total_rent or 0.0
+            term = rec.payment_term
+            if rent and term:
+                if rec.rent_unit == "Day":
+                    days = rec.total_days or 0
+                    if days:
+                        total = rent * days
+                        if term == "daily":
+                            per, last, count = rent, rent, days
+                        elif term == "full_payment":
+                            per, last, count = total, total, 1
+                elif rec.rent_unit == "Year":
+                    years = rec.duration_id.month or 0
+                    if years:
+                        total = rent * years
+                        if term == "full_payment":
+                            per, last, count = total, total, 1
+                        else:
+                            per, last, count = rent, rent, years
+                else:  # Month
+                    months = rec.duration_id.month if rec.duration_type == "by_duration" else 0
+                    if months:
+                        total = rent * months
+                        if term == "full_payment":
+                            per, last, count = total, total, 1
+                        else:
+                            step = TERM_MONTHS.get(term, 1)
+                            full, rem = divmod(months, step)
+                            count = full + (1 if rem else 0)
+                            per = rent * step if full else rent * rem
+                            last = rent * rem if rem else per
+            taxed = per
+            if per and rec.instalment_tax and rec.tax_ids:
+                taxed = rec.tax_ids.compute_all(per, currency=rec.currency_id)["total_included"]
+            rec.update({
+                "show_payment_schedule": bool(per),
+                "installment_count": count,
+                "installment_amount": per,
+                "installment_amount_taxed": taxed,
+                "last_installment_amount": last,
+                "contract_rent_total": total,
+            })
 
     # Default Get
     @api.model
@@ -582,10 +647,14 @@ class ContractWizard(models.TransientModel):
 
     @api.onchange("duration_type")
     def _onchange_duration_type(self):
-        """For duration 'By Day' rent unit should be Day"""
+        """'By Date' needs a daily rent unit; going back to 'By Duration'
+        restores the property's own rent unit so durations are listed again."""
         for rec in self:
             if rec.duration_type == "by_date":
                 rec.rent_unit = "Day"
+            else:
+                rec.rent_unit = rec.property_id.rent_unit or "Month"
+                rec.duration_id = False
 
     # Compute
     # Services

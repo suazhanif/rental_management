@@ -41,6 +41,11 @@
                             </group>
                         </group>
 
+                        <group string="Vacate Reason">
+                            <field name="vacate_reason" nolabel="1" colspan="2" required="1"
+                                placeholder="Why is the occupant vacating? (e.g. resignation, transfer, end of assignment...)" />
+                        </group>
+
                         <!-- Hidden fields -->
                         <field name="is_readings_required" invisible="1" />
                     </sheet>

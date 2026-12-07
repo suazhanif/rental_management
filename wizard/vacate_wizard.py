@@ -45,6 +45,9 @@ class VacateWizard(models.TransientModel):
         default=fields.Date.today,
     )
 
+    # Vacate reason / note (stored on the contract)
+    vacate_reason = fields.Text(string="Reason / Note", required=True)
+
     # Is Readings Required
     is_readings_required = fields.Boolean(
         compute="_compute_is_readings_required",
@@ -131,7 +134,16 @@ class VacateWizard(models.TransientModel):
         self.property_id.write({"stage": "available"})
         if self.bed_id:
             self.bed_id.write({"state": "available"})
-        self.occupy_id.write({"terminate_date": self.end_date, "state": "close"})
+        self.occupy_id.write({
+            "terminate_date": self.end_date,
+            "state": "close",
+            "vacate_reason": self.vacate_reason,
+        })
+        self.occupy_id.message_post(
+            body=_("Vacated on %(date)s. Reason: %(reason)s",
+                   date=self.end_date, reason=self.vacate_reason),
+            subtype_xmlid="mail.mt_note",
+        )
 
         return {
             "type": "ir.actions.act_window",

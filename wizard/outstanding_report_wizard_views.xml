@@ -7,7 +7,7 @@
                 <div class="oe_title mb24">
                     <h1>Outstanding Report</h1>
                 </div>
-                <group string="Filters">
+                <group string="Location">
                     <group>
                         <field name="property_project_id" options="{'no_quick_create': True}"/>
                         <field name="subproject_id" options="{'no_quick_create': True}"/>
@@ -15,15 +15,32 @@
                     </group>
                     <group>
                         <field name="property_type"/>
+                        <field name="property_ids" widget="many2many_tags"
+                               options="{'no_create': True}"
+                               domain="[('property_project_id', '=?', property_project_id), ('subproject_id', '=?', subproject_id)]"
+                               placeholder="All units"/>
+                        <field name="partner_ids" widget="many2many_tags"
+                               options="{'no_create': True}" placeholder="All tenants"/>
+                    </group>
+                </group>
+                <group string="Options">
+                    <group>
+                        <field name="group_by" widget="radio"/>
+                    </group>
+                    <group>
+                        <field name="invoice_scope" widget="radio"/>
                         <field name="only_overdue"/>
                     </group>
                 </group>
+                <div class="text-muted small">
+                    <b>View</b> opens the list on screen, grouped as selected (switch to Pivot for an aging matrix).
+                    <b>Excel</b> downloads Tenant-wise, Unit-wise and Invoice Detail sheets.
+                </div>
                 <footer>
-                    <button string="Generate Report"
-                            type="object"
-                            name="action_generate_report"
-                            class="btn btn-primary"
-                            icon="fa-file-excel-o"/>
+                    <button string="View" type="object" name="action_view_report"
+                            class="btn btn-primary" icon="fa-eye"/>
+                    <button string="Excel" type="object" name="action_generate_report"
+                            class="btn btn-secondary" icon="fa-file-excel-o"/>
                     <button string="Cancel" special="cancel" class="btn btn-outline-secondary"/>
                 </footer>
             </form>

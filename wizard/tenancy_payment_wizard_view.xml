@@ -25,8 +25,10 @@
                     </group>
                     <group string="Service &amp; Amount">
                         <group>
-                            <field name="service_id" options="{'no_quick_create':True,'no_create_edit':True}" required="1" />
-                            <field name="tax_ids" options="{'no_quick_create':True,'no_create_edit':True}" widget="many2many_tags" />
+                            <field name="service_id" options="{'no_quick_create':True,'no_create_edit':True}" required="1"
+                                domain="[('is_extra_service_product', '=', True)] if type == 'extra_service' else []" />
+                            <field name="tax_ids" options="{'no_quick_create':True,'no_create_edit':True}" widget="many2many_tags"
+                                domain="[('type_tax_use', '=', 'purchase' if is_bill else 'sale'), ('company_id', 'parent_of', company_id)]" />
                         </group>
                         <group>
                             <field name="amount" widget="monetary" required="1" />

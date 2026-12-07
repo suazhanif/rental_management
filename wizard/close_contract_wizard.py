@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from markupsafe import Markup
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -144,6 +145,67 @@ class CloseContractWizard(models.TransientModel):
             wizard.utility_amount = sum(
                 wizard.maintenance_line_ids.filtered(lambda l: l.charge_type == "utility").mapped("amount")
             )
+
+    # ── Early termination preview ──
+    early_termination_preview = fields.Html(
+        string="Rent Adjustment", compute="_compute_early_termination_preview"
+    )
+    is_early_termination = fields.Boolean(compute="_compute_early_termination_preview")
+
+    @api.depends("contract_id", "termination_type", "move_out_date")
+    def _compute_early_termination_preview(self):
+        for wizard in self:
+            contract = wizard.contract_id
+            move_out = wizard.move_out_date
+            is_early = bool(
+                wizard.termination_type == "early"
+                and contract
+                and move_out
+                and contract.end_date
+                and move_out < contract.end_date
+            )
+            wizard.is_early_termination = is_early
+            if not is_early:
+                wizard.early_termination_preview = False
+                continue
+            plan = contract._get_early_termination_plan(move_out)
+            if not plan:
+                wizard.early_termination_preview = Markup(
+                    "<p>%s</p>"
+                ) % _("No rent installment changes for this move out date.")
+                continue
+            fmt = contract.currency_id.format
+            rows = Markup("")
+            for item in plan:
+                line = item["line"]
+                if item["action"] == "cancel":
+                    result = _("Cancelled")
+                    to_pay = 0.0
+                else:
+                    result = _("Pro-rated (%(pct)s%% used)", pct=round(item["ratio"] * 100, 1))
+                    to_pay = item["earned"]
+                status = (
+                    line.rent_invoice_id.name
+                    if line.rent_invoice_id
+                    else _("Not invoiced")
+                )
+                rows += Markup(
+                    "<tr><td>%s - %s</td><td>%s</td><td class='text-end'>%s</td>"
+                    "<td>%s</td><td class='text-end'>%s</td></tr>"
+                ) % (item["start"], item["end"], status, fmt(item["billed"]), result, fmt(to_pay))
+            wizard.early_termination_preview = Markup(
+                "<table class='table table-sm'><thead><tr><th>%s</th><th>%s</th>"
+                "<th class='text-end'>%s</th><th>%s</th><th class='text-end'>%s</th>"
+                "</tr></thead><tbody>%s</tbody></table>"
+            ) % (_("Period"), _("Invoice"), _("Billed"), _("Result"), _("Tenant Pays"), rows)
+
+    @api.onchange("termination_type")
+    def _onchange_termination_type(self):
+        if self.termination_type == "early" and self.contract_id:
+            today = fields.Date.context_today(self)
+            if not self.move_out_date or self.move_out_date >= (self.contract_id.end_date or today):
+                self.move_out_date = today
+                self.key_handover_date = today
 
     @api.model
     def default_get(self, fields_list):
@@ -356,6 +418,13 @@ class CloseContractWizard(models.TransientModel):
                     "closing_date": line.closing_date,
                     "amount": line.amount,
                 }))
+
+        if self.termination_type == "early":
+            if not self.move_out_date:
+                raise ValidationError(_("Please set the move out date for an early termination."))
+            if self.contract_id.end_date and self.move_out_date < self.contract_id.end_date:
+                # Cancel / pro-rate rent before the closing settlement
+                self.contract_id._process_early_termination(self.move_out_date)
 
         result = self.contract_id._do_close_contract(maintenance_lines=settlement_lines)
 
