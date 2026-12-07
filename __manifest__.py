@@ -29,6 +29,8 @@
         # security
         "security/groups.xml",
         "security/ir.model.access.csv",
+        'security/rental_tenant_ledger_rules.xml',
+        'security/rental_outstanding_report_rules.xml',
         "security/security.xml",
         # 3.4.0 — Property Assignment: officer-vs-manager record rules
         "security/property_assignment_rules.xml",
@@ -36,6 +38,9 @@
         # (overrides the group record defined in groups.xml; must load
         # AFTER groups.xml so the update takes effect)
         "security/property_assignment_group_fix.xml",
+        "security/property_asset_rules.xml",
+        "security/property_access_type_rules.xml",
+        "security/utility_consumption_rules.xml",
         # Data
         "data/ir_cron.xml",
         "data/sequence.xml",
@@ -47,6 +52,7 @@
         "report/loi_report_assalah_family.xml",
         "report/loi_report_palm_apt.xml",
         "report/final_statement_report.xml",
+        "report/property_asset_report.xml",
         # wizard views
         "wizard/close_contract_wizard_views.xml",
         "wizard/vacate_wizard_views.xml",
@@ -70,6 +76,7 @@
         "wizard/vacant_report_wizard_views.xml",
         "wizard/property_report_wizard_views.xml",
         "wizard/tenancy_list_report_wizard_views.xml",
+        "wizard/property_asset_template_apply_views.xml",
         # Views
         "views/assets.xml",
         "views/shift_occupy_views.xml",
@@ -99,6 +106,7 @@
         "views/penalty_invoice_view.xml",
         "views/sale_invoice_view.xml",
         "views/templates/property_web_template.xml",
+        "views/res_users_property_access_views.xml",
         # Inherit Views
         "views/hr_employee_inherit.xml",
         "views/maintenance_product_inherit.xml",
@@ -126,8 +134,21 @@
         "data/dual_accommodation_expiry_reminder_template.xml",
         "data/non_company_expiry_reminder_template.xml",
         "views/owner_dashboard_views.xml",
+        "data/head_lease_reminder_data.xml",
+        "views/property_head_lease_views.xml",
         # menus
         "views/menus.xml",
+        'views/rental_tenant_ledger_views.xml',
+        'views/account_move_invoice_date_views.xml',
+        'views/tenancy_calculation_views.xml',
+        'views/rental_outstanding_report_views.xml',
+        'views/rent_invoice_period_views.xml',
+        "views/shift_occupy_extra_views.xml",
+        "views/property_asset_views.xml",
+        "views/property_asset_custody_views.xml",
+        "wizard/property_asset_report_wizard_views.xml",
+        "views/utility_consumption_views.xml",
+        "views/property_decommission_views.xml",
     ],
     "assets": {
         "web.assets_backend": [
