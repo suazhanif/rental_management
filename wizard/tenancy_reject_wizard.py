@@ -55,6 +55,7 @@ class TenancyRejectWizard(models.TransientModel):
             )
 
         tenancy = self.tenancy_id.with_context(skip_activity_check=True)
+        tenancy._check_can_approve()
 
         # State guard — protects against double-click and stale wizard state.
         if tenancy.contract_type != "pending_approval":

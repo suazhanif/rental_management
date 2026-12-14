@@ -27,6 +27,8 @@ from . import (
     property_asset_template_apply,
     property_asset_report_wizard,
     property_decommission_wizard,
-    rental_tenant_ledger_wizard,
+    rental_tenant_ledger_wizard,cilh_report_wizard,
+    tenancy_zero_rent_wizard,
+
 
 )

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="cilh_report_wizard_form_view" model="ir.ui.view">
+        <field name="name">cilh.report.wizard.form</field>
+        <field name="model">cilh.report.wizard</field>
+        <field name="arch" type="xml">
+            <form>
+                <div class="oe_title mb24">
+                    <h1>CILH Report</h1>
+                    <p class="text-muted">Employee family / bachelor accommodation occupancies.</p>
+                </div>
+                <group string="Filters">
+                    <group>
+                        <field name="accommodation_type"/>
+                        <field name="date_from"/>
+                        <field name="date_to"/>
+                    </group>
+                    <group>
+                        <field name="include_closed"/>
+                        <field name="company_ids" widget="many2many_tags" groups="base.group_multi_company"/>
+                    </group>
+                </group>
+                <footer>
+                    <button string="Generate Report" type="object" name="action_generate_report"
+                            class="btn btn-primary" icon="fa-file-excel-o"/>
+                    <button string="Cancel" special="cancel" class="btn btn-outline-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="cilh_report_wizard_action" model="ir.actions.act_window">
+        <field name="name">CILH Report</field>
+        <field name="res_model">cilh.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

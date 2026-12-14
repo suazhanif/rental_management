@@ -52,6 +52,7 @@ class TenancyListReportWizard(models.TransientModel):
                     "unit_no": c.property_id.building_no or c.property_id.name,
                     "partner": c.tenancy_id,
                     "employee": False,
+                    "employee_no": "",
                 })
 
         if self.include_occupy:
@@ -70,6 +71,7 @@ class TenancyListReportWizard(models.TransientModel):
                     "unit_no": o.property_id.building_no or o.property_id.name,
                     "partner": o.occupant_id,
                     "employee": o.employee_id,
+                    "employee_no": o.employee_full_code or "",
                 })
 
         rows.sort(key=lambda r: r["unit_no"] or "")
@@ -94,7 +96,7 @@ class TenancyListReportWizard(models.TransientModel):
             "Unit No.", "Name", "Phone", "Email", "ID Card No.", "ID Issue Date",
             "ID Expiry Date", "Passport Expiry Date", "Passport Issue Date",
             "Passport No.", "Company Name", "Landline", "PO Box.", "Street",
-            "City", "Job Position",
+            "City", "Job Position", "Employee No.",
         ]
         for col, h in enumerate(headers):
             sheet.write(0, col, h, header_format)
@@ -119,7 +121,10 @@ class TenancyListReportWizard(models.TransientModel):
                 job_position = employee.job_title or employee.job_id.name or ""
 
             sheet.write(row_idx, 0, data["unit_no"] or "", cell_format)
-            sheet.write(row_idx, 1, partner.name if partner else "", cell_format)
+            display_name = partner.name if partner else ""
+            if data.get("employee_no"):
+                display_name = f"{data['employee_no']} - {display_name}"
+            sheet.write(row_idx, 1, display_name, cell_format)
             sheet.write(row_idx, 2, partner.phone if partner else "", cell_format)
             sheet.write(row_idx, 3, partner.email if partner else "", cell_format)
             sheet.write(row_idx, 4, partner.id_no if partner else "", cell_format)
@@ -146,6 +151,7 @@ class TenancyListReportWizard(models.TransientModel):
             sheet.write(row_idx, 13, partner.street if partner else "", cell_format)
             sheet.write(row_idx, 14, partner.city if partner else "", cell_format)
             sheet.write(row_idx, 15, job_position, cell_format)
+            sheet.write(row_idx, 16, data.get("employee_no", ""), cell_format)
             row_idx += 1
 
         workbook.close()
