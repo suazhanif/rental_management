@@ -828,7 +828,7 @@
             <field name="arch" type="xml">
                 <search>
                     <field name="tenancy_seq"/>
-                    <field name="municipality_contract_no"/>
+                    <field name="municipality_agreement_no" string="Municipality Agreement No."/>
                     <field name="tenancy_id"/>
                     <field name="broker_id"/>
                     <field name="property_id"/>
@@ -854,6 +854,8 @@
                     <separator/>
                     <filter string="Tenant" name="customer" domain="[]"
                             context="{'group_by':'tenancy_id'}"/>
+                     <filter string="Municipality Agreement No." name="group_by_municipality_agreement"
+                            domain="[]" context="{'group_by':'municipality_agreement_no'}"/>
                     <filter string="Landlord" name="landlord" domain="[]"
                             context="{'group_by':'property_landlord_id'}"/>
                     <separator/>

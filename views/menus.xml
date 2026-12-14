@@ -214,6 +214,11 @@
                   action="tenancy_list_report_wizard_action"
                   groups="rental_management.property_rental_manager,rental_management.property_rental_officer"
                   sequence="7"/>
+        <menuitem name="CILH Report"
+                  id="menu_cilh_report"
+                  action="cilh_report_wizard_action"
+                  groups="rental_management.property_rental_manager,rental_management.property_rental_officer"
+                  sequence="8"/>
     </menuitem>
 
     <!--Configuration
@@ -233,6 +238,11 @@
                   action="agreement_template_action"
                   sequence="2"
                   groups="rental_management.property_rental_manager,rental_management.property_rental_officer"/>
+         <menuitem name="Contract Approvers"
+                  id="menu_rental_contract_approver"
+                  action="rental_contract_approver_action"
+                  groups="rental_management.property_rental_manager"
+                  sequence="3"/>
 
         <!-- Vendors -->
         <menuitem name="Vendors"

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rental_contract_approver_list_view" model="ir.ui.view">
+        <field name="name">rental.contract.approver.list</field>
+        <field name="model">rental.contract.approver</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="user_id" options="{'no_create': True}"/>
+                <field name="company_id" options="{'no_create': True}" groups="base.group_multi_company"
+                       placeholder="All companies"/>
+                <field name="property_project_ids" widget="many2many_tags"
+                       options="{'no_create': True}" placeholder="All compounds"/>
+                <field name="note"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="rental_contract_approver_action" model="ir.actions.act_window">
+        <field name="name">Contract Approvers</field>
+        <field name="res_model">rental.contract.approver</field>
+        <field name="view_mode">list</field>
+        <field name="context">{'active_test': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Add the people who approve rent contracts</p>
+            <p>When this list has entries, a submitted contract only goes to the approvers
+               whose company and compounds match the contract. While the list is empty,
+               all Rental Managers of the contract's company receive the request.</p>
+        </field>
+    </record>
+</odoo>

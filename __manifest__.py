@@ -71,11 +71,14 @@
         "wizard/agreement_preview_view.xml",
         "wizard/dual_accommodation_approval_wizard_view.xml",
         "wizard/tenancy_reject_wizard_view.xml",
+        "wizard/tenancy_zero_rent_wizard_views.xml",
+        "views/rental_contract_approver_views.xml",
         "wizard/occupancy_report_wizard_view.xml",
         "wizard/outstanding_report_wizard_views.xml",
         "wizard/vacant_report_wizard_views.xml",
         "wizard/property_report_wizard_views.xml",
         "wizard/tenancy_list_report_wizard_views.xml",
+        "wizard/cilh_report_wizard_views.xml",
         "wizard/property_asset_template_apply_views.xml",
         # Views
         "views/assets.xml",
@@ -115,6 +118,7 @@
         "views/occupy_details_dual_approval_inherit_view.xml",
         # 3.4.0 — Property Assignment: user_ids M2M widget via view inheritance
         "views/property_assignment_inherit_views.xml",
+        "views/hr_expense_views.xml",
         # Report views
         "report/tenancy_details_report_template.xml",
         "report/property_details_report.xml",
