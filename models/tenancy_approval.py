@@ -86,12 +86,15 @@ class TenancyDetailsApproval(models.Model):
     # --------------------------------------------------------------- #
     #  Helpers                                                        #
     # --------------------------------------------------------------- #
-    def _get_rental_manager_users(self):
-        """Return ``res.users`` records in the ``property_rental_manager`` group.
+    def _get_approval_company(self):
+        """Company whose managers approve this contract: the contract's
+        company (set from the creator's active company), else the creator's."""
+        self.ensure_one()
+        return self.company_id or self.create_uid.company_id or self.env.company
 
-        :raises UserError: if the group cannot be located (mis-installed).
-        :returns: ``res.users`` recordset (possibly empty).
-        """
+    def _get_rental_manager_users(self):
+        """Active internal users in ``property_rental_manager`` whose main
+        company is the contract's company."""
         self.ensure_one()
         group = self.env.ref(
             "rental_management.property_rental_manager", raise_if_not_found=False
@@ -103,9 +106,24 @@ class TenancyDetailsApproval(models.Model):
                     "Please contact your administrator."
                 )
             )
-        # Odoo 19: ``res.groups`` exposes ``user_ids`` (a Many2many to
-        # ``res.users``).  The legacy ``users`` attribute no longer exists.
-        return group.user_ids
+        company = self._get_approval_company()
+        # sudo: the submitter may not be allowed to read users of other companies.
+        return group.sudo().user_ids.filtered(
+            lambda u: u.active and not u.share and u.company_id == company
+        )
+
+    def _check_approver_company(self):
+        """Only a Rental Manager of the contract's company may approve/reject."""
+        self.ensure_one()
+        company = self._get_approval_company()
+        if self.env.user.company_id != company:
+            raise UserError(
+                _(
+                    "Only Rental Managers of %(company)s can approve or reject "
+                    "this contract.",
+                    company=company.name,
+                )
+            )
 
     def _get_rental_manager_partners(self):
         """Return partners of users in the ``property_rental_manager`` group.

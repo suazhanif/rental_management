@@ -37,3 +37,6 @@ from . import rental_outstanding_report
 from . import account_move_invoice_date
 from . import rent_invoice_period
 from . import rental_tenant_ledger
+from . import hr_expense
+from . import occupy_hr_info
+from . import rental_contract_approver

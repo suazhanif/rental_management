@@ -139,8 +139,8 @@ class PropertyDetailsAssetCustody(models.Model):
             emp = occ.employee_id
             rows.append({
                 "kind": _("Occupancy"),
-                "name": occ.occupant_id.name or emp.name or "",
-                "employee_code": occ.employee_code or "",
+                "name": occ.occupant_display or occ.occupant_id.name or emp.name or "",
+                "employee_code": occ.employee_full_code or "",
                 "department": occ.department_id.name or "",
                 "designation": emp.job_title or "",
                 "phone": occ.occupant_phone or emp.mobile_phone or emp.work_phone or "",

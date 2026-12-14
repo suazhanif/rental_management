@@ -1527,14 +1527,30 @@ class TenancyDetails(models.Model):
                 )
             )
 
+        # Rent amount guard: never negative, and 0 needs an explicit confirmation.
+        if self.total_rent < 0:
+            raise UserError(_("The rent amount cannot be negative."))
+        if self.currency_id.is_zero(self.total_rent or 0.0) \
+                and not self.env.context.get("zero_rent_confirmed"):
+            return {
+                "type": "ir.actions.act_window",
+                "name": _("Rent amount is 0"),
+                "res_model": "tenancy.zero.rent.wizard",
+                "view_mode": "form",
+                "target": "new",
+                "context": {"default_tenancy_id": self.id},
+            }
+
         # Validate that at least one manager is configured.
         manager_partners = self._get_rental_manager_partners()
         manager_users = self._get_rental_manager_users()
         if not manager_users:
             raise UserError(
                 _(
-                    "No Rental Manager is configured. Please contact your "
-                    "administrator before submitting a contract for approval."
+                    "No approver is configured for this contract (company %(company)s, "
+                    "compound %(compound)s). Add one in Configurations > Contract Approvers.",
+                    company=(self.company_id or self.env.company).name,
+                    compound=self.property_id.property_project_id.name or "-",
                 )
             )
 
@@ -1624,15 +1640,7 @@ class TenancyDetails(models.Model):
                 )
             )
 
-        if not self.env.user.has_group(
-                "rental_management.property_rental_manager"
-        ):
-            raise UserError(
-                _(
-                    "Only users in the Rental Manager group can approve "
-                    "rent contracts."
-                )
-            )
+        self._check_can_approve()
 
         if self.submitted_by and self.submitted_by == self.env.user:
             raise UserError(
