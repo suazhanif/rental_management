@@ -90,7 +90,7 @@
                                     Municipality Contract No.
                                 </td>
                                 <td colspan="3" style="padding:4px 8px;border:1px solid #eee;">
-                                    <span t-field="o.municipality_contract_no"/>
+                                    <span t-field="o.municipality_agreement_no"/>
                                 </td>
                             </tr>
                         </table>
