@@ -1893,6 +1893,16 @@ class TenancyDetails(models.Model):
         except (TypeError, ValueError):
             return 0
 
+    def _next_installment_date(self, period_date):
+        """Installment after ``period_date``: the first one after Invoice
+        Start From falls on the 1st of the next month (23 Dec -> 1 Jan), then
+        every installment is on the 1st (1 Jan -> 1 Feb, or 1 Apr quarterly)."""
+        self.ensure_one()
+        interval = self._get_installment_interval()
+        if period_date == self.invoice_start_date and period_date.day != 1:
+            return period_date + relativedelta(months=1, day=1)
+        return period_date + relativedelta(months=interval)
+
     def _get_installment_period_dates(self):
         """All installment period dates: invoice start date -> contract end."""
         self.ensure_one()
@@ -1903,7 +1913,7 @@ class TenancyDetails(models.Model):
         period = self.invoice_start_date
         while period <= self.end_date:
             dates.append(period)
-            period = period + relativedelta(months=interval)
+            period = self._next_installment_date(period)
         return dates
 
     def _get_period_months(self, period_date):
@@ -2105,7 +2115,7 @@ class TenancyDetails(models.Model):
                 continue
             last = rec.last_invoice_payment_date or rec.invoice_start_date
             rec_created = self.env["account.move"]
-            next_period = last + relativedelta(months=interval)
+            next_period = rec._next_installment_date(last)
             while (
                     next_period <= rec.end_date
                     and next_period - relativedelta(days=reminder_days) <= today
@@ -2113,7 +2123,7 @@ class TenancyDetails(models.Model):
                 if not rec._installment_exists_for_period(next_period):
                     rec_created |= rec._create_installment_invoice(next_period)
                 rec.last_invoice_payment_date = next_period
-                next_period = next_period + relativedelta(months=interval)
+                next_period = rec._next_installment_date(next_period)
             if rec_created:
                 rec._link_pdc_cheques_to_rent_invoices()
                 if send_reminder:
@@ -2193,17 +2203,25 @@ class TenancyDetails(models.Model):
                 surplus.mapped("pdc_wizard_id").unlink()
                 rent_checks = rent_checks.exists()
             # Add missing cheques
+            # Cheque #n is due on installment #n's date (23 Dec, 1 Jan, 1 Feb ...).
+            # Draft cheques on another date are moved; registered ones are kept.
+            periods = rec._get_installment_period_dates()
+            for check in rent_checks:
+                if not 1 <= check.sequence <= len(periods):
+                    continue
+                due_date = periods[check.sequence - 1]
+                if check.pdc_wizard_id.state == "draft" and check.scheduled_date != due_date:
+                    check.scheduled_date = due_date
+                    check.pdc_wizard_id.due_date = due_date
+            # Add missing cheques
             existing_seq = set(rent_checks.mapped("sequence"))
             template = rent_checks[-1:] if rent_checks else False
             if template:
-                periods = rec._get_installment_period_dates()
                 pdc_tmpl = template.pdc_wizard_id
-                payment_day = rec.pdc_payment_day or 1
                 for seq in range(1, expected + 1):
                     if seq in existing_seq:
                         continue
-                    period = periods[seq - 1]
-                    due_date = period.replace(day=min(payment_day, 28))
+                    due_date = periods[seq - 1]
                     pdc = self.env["pdc.wizard"].create(
                         {
                             "partner_id": rec.tenancy_id.id,
@@ -2525,15 +2543,9 @@ class TenancyDetails(models.Model):
                     and rec.payment_term == "quarterly"
             ):
                 if today_date < rec.end_date:
-                    invoice_date = rec.last_invoice_payment_date + relativedelta(
-                        months=3
-                    )
+                    invoice_date = rec._next_installment_date(rec.last_invoice_payment_date)
                     next_next_invoice_date = invoice_date + relativedelta(months=3)
-                    next_invoice_date = (
-                            rec.last_invoice_payment_date
-                            + relativedelta(months=3)
-                            - relativedelta(days=int(reminder_days))
-                    )
+                    next_invoice_date = invoice_date - relativedelta(days=int(reminder_days))
                     if rec.end_date < next_next_invoice_date:
                         delta = relativedelta(next_next_invoice_date, rec.end_date)
                         diff = delta.months
@@ -2829,15 +2841,9 @@ class TenancyDetails(models.Model):
                     and rec.payment_term == "bi_monthly"
             ):
                 if today_date < rec.end_date:
-                    invoice_date = rec.last_invoice_payment_date + relativedelta(
-                        months=2
-                    )
+                    invoice_date = rec._next_installment_date(rec.last_invoice_payment_date)
                     next_next_invoice_date = invoice_date + relativedelta(months=2)
-                    next_invoice_date = (
-                            rec.last_invoice_payment_date
-                            + relativedelta(months=2)
-                            - relativedelta(days=int(reminder_days))
-                    )
+                    next_invoice_date = invoice_date - relativedelta(days=int(reminder_days))
                     if rec.end_date < next_next_invoice_date:
                         delta = relativedelta(next_next_invoice_date, rec.end_date)
                         diff = delta.months
@@ -3077,7 +3083,7 @@ class TenancyDetails(models.Model):
                 continue
 
             last_invoice_date = contract.last_invoice_payment_date
-            invoice_date = last_invoice_date + relativedelta(months=6)
+            invoice_date = contract._next_installment_date(last_invoice_date)
             next_next_invoice_date = invoice_date + relativedelta(months=6)
             reminder_date = invoice_date - relativedelta(days=reminder_days)
 

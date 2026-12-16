@@ -40,3 +40,5 @@ from . import rental_tenant_ledger
 from . import hr_expense
 from . import occupy_hr_info
 from . import rental_contract_approver
+from . import property_name_sort
+from . import rent_dashboard

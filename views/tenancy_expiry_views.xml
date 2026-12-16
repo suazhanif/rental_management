@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Rent contracts near expiry -->
+    <record id="tenancy_details_expiry_list_view" model="ir.ui.view">
+        <field name="name">tenancy.details.expiry.list</field>
+        <field name="model">tenancy.details</field>
+        <field name="priority">50</field>
+        <field name="arch" type="xml">
+            <list string="Contracts Near Expiry" create="0">
+                <field name="tenancy_seq"/>
+                <field name="tenancy_id" string="Customer"/>
+                <field name="property_id"/>
+                <field name="property_project_id" optional="show"/>
+                <field name="subproject_id" optional="show"/>
+                <field name="total_rent" optional="show"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="start_date"/>
+                <field name="end_date"/>
+                <field name="days_left" string="Days Left"
+                       decoration-danger="days_left &lt;= 30"
+                       decoration-warning="days_left &gt; 30 and days_left &lt;= 60"/>
+                <field name="responsible_id" widget="many2one_avatar_user" optional="show"/>
+                <field name="contract_type" widget="badge" string="Status"
+                       decoration-success="contract_type == 'running_contract'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="tenancy_details_expiry_search_view" model="ir.ui.view">
+        <field name="name">tenancy.details.expiry.search</field>
+        <field name="model">tenancy.details</field>
+        <field name="priority">50</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="tenancy_seq"/>
+                <field name="tenancy_id"/>
+                <field name="property_id"/>
+                <field name="property_project_id"/>
+                <field name="subproject_id"/>
+                <filter string="Expiring in 30 Days" name="expiry_30"
+                        domain="[('end_date', '&lt;=', (context_today() + relativedelta(days=30)).strftime('%Y-%m-%d'))]"/>
+                <filter string="Expiring in 60 Days" name="expiry_60"
+                        domain="[('end_date', '&lt;=', (context_today() + relativedelta(days=60)).strftime('%Y-%m-%d'))]"/>
+                <filter string="Expiring in 90 Days" name="expiry_90"
+                        domain="[('end_date', '&lt;=', (context_today() + relativedelta(days=90)).strftime('%Y-%m-%d'))]"/>
+                <separator/>
+                <filter string="Compound" name="group_compound" context="{'group_by': 'property_project_id'}"/>
+                <filter string="Building" name="group_building" context="{'group_by': 'subproject_id'}"/>
+                <filter string="Responsible" name="group_responsible" context="{'group_by': 'responsible_id'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="tenancy_details_expiry_action" model="ir.actions.act_window">
+        <field name="name">Contracts Near Expiry</field>
+        <field name="res_model">tenancy.details</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="tenancy_details_expiry_list_view"/>
+        <field name="search_view_id" ref="tenancy_details_expiry_search_view"/>
+        <field name="domain">[('contract_type', '=', 'running_contract')]</field>
+        <field name="context">{'search_default_expiry_90': 1, 'create': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No running contract is close to expiry.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_tenancy_details_expiry"
+              name="Contracts Near Expiry"
+              parent="menu_tenancy_details"
+              action="tenancy_details_expiry_action"
+              groups="rental_management.property_rental_manager,rental_management.property_rental_officer"
+              sequence="2"/>
+</odoo>

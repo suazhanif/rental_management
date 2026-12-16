@@ -10,6 +10,15 @@
                    ref="rental_management.occupy_details_form_view"/>
             <field name="arch" type="xml">
 
+                <xpath expr="//header" position="inside">
+                    <button name="action_renew_dual_accommodation"
+                            string="Renew Dual Approval"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="not is_dual_accommodation or state not in ('draft', 'running')"
+                            groups="rental_management.property_rental_officer"/>
+                </xpath>
+
                 <xpath expr="//sheet" position="inside">
                     <div invisible="not is_dual_accommodation">
                         <field name="is_dual_accommodation" invisible="1"/>
@@ -24,6 +33,27 @@
                                        readonly="1"
                                        widget="text"/>
                             </group>
+                            <group>
+                                <field name="dual_accommodation_end_date"/>
+                                <field name="dual_reminder_days"/>
+                                <field name="dual_reminder_date" readonly="1"/>
+                                <field name="dual_days_to_expiry"/>
+                                <field name="dual_accommodation_reminder_sent" readonly="1"/>
+                            </group>
+                        </group>
+
+                        <group string="Approval Renewals" invisible="not dual_renewal_ids">
+                            <field name="dual_renewal_ids" nolabel="1" colspan="2">
+                                <list>
+                                    <field name="renewal_date"/>
+                                    <field name="previous_approval_number"/>
+                                    <field name="approval_number"/>
+                                    <field name="previous_end_date"/>
+                                    <field name="new_end_date"/>
+                                    <field name="user_id"/>
+                                    <field name="notes"/>
+                                </list>
+                            </field>
                         </group>
 
                         <group string="Approval Supporting Documents">

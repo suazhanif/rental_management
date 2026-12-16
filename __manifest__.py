@@ -18,7 +18,7 @@
     "summary": """
         Property Sale & Rental Management
     """,
-    "version": "3.4.0",
+    "version": "3.5.0",
     "author": "Baramej® Business and Digital Technology Center LLC",
     "company": "Baramej®",
     "maintainer": "Baramej®",
@@ -168,9 +168,11 @@
             "rental_management/static/src/js/rental.js",
             "rental_management/static/src/components/**/*",
             "rental_management/static/src/views/**/*",
+            "rental_management/static/src/js/rent_dashboard_panel.js",
             "rental_management/static/src/js/owner_dashboard.js",
             "rental_management/static/src/css/owner_dashboard.css",
             "rental_management/static/src/xml/owner_dashboard.xml",
+            "rental_management/static/src/xml/rent_dashboard_panel.xml",
         ],
         "web.assets_frontend": [
             "rental_management/static/src/css/extra.css",
