@@ -118,6 +118,15 @@ class DualAccommodationApprovalWizard(models.TransientModel):
         string="Notes",
         help="Any additional remarks regarding the dual accommodation approval.",
     )
+    dual_end_date = fields.Date(
+        string="Approval End Date",
+        help="Date the dual accommodation approval ends and must be renewed.",
+    )
+    dual_reminder_days = fields.Integer(
+        string="Notify Before (Days)",
+        default=30,
+        help="Days before the end date to notify the responsible user.",
+    )
 
     # ------------------------------------------------------------------ #
     #  Confirm action                                                     #
@@ -133,6 +142,12 @@ class DualAccommodationApprovalWizard(models.TransientModel):
                     "dual accommodation."
                 )
             )
+        if not self.dual_end_date:
+            raise ValidationError(_("Please enter the Approval End Date."))
+        if self.start_date and self.dual_end_date <= self.start_date:
+            raise ValidationError(_("The Approval End Date must be after the start date."))
+        if self.dual_reminder_days < 0:
+            raise ValidationError(_("Notify Before (Days) cannot be negative."))
 
         vals = {
             "partner_type": self.partner_type,
@@ -145,6 +160,8 @@ class DualAccommodationApprovalWizard(models.TransientModel):
             # Store approval reference so it is visible on the contract
             "dual_accommodation_approval_number": self.approval_number,
             "dual_accommodation_notes": self.approval_notes or "",
+            "dual_accommodation_end_date": self.dual_end_date,
+            "dual_reminder_days": self.dual_reminder_days,
         }
 
         if self.sale_lease == "bachelor":
@@ -217,3 +234,67 @@ class DualAccommodationApprovalWizard(models.TransientModel):
                     "reading_date": self.electricity_reading_date,
                 }
             )
+
+
+class DualAccommodationRenewWizard(models.TransientModel):
+    """Renew the chairman approval of a dual accommodation contract."""
+
+    _name = "dual.accommodation.renew.wizard"
+    _description = "Renew Dual Accommodation Approval"
+
+    occupy_id = fields.Many2one("occupy.details", required=True, readonly=True)
+    current_approval_number = fields.Char(
+        related="occupy_id.dual_accommodation_approval_number", string="Current Approval No."
+    )
+    current_end_date = fields.Date(
+        related="occupy_id.dual_accommodation_end_date", string="Current End Date"
+    )
+    approval_number = fields.Char(string="New Chairman Approval No.", required=True)
+    new_end_date = fields.Date(string="New End Date", required=True)
+    reminder_days = fields.Integer(string="Notify Before (Days)", default=30)
+    notes = fields.Text(string="Notes")
+    document_ids = fields.Many2many(
+        "ir.attachment",
+        "dual_accom_renew_wizard_attachment_rel",
+        "wizard_id",
+        "attachment_id",
+        string="Supporting Documents",
+    )
+
+    def action_renew(self):
+        self.ensure_one()
+        occupy = self.occupy_id
+        if occupy.dual_accommodation_end_date and self.new_end_date <= occupy.dual_accommodation_end_date:
+            raise ValidationError(_("The new end date must be after the current end date."))
+        if self.reminder_days < 0:
+            raise ValidationError(_("Notify Before (Days) cannot be negative."))
+        self.env["occupy.dual.renewal"].create({
+            "occupy_id": occupy.id,
+            "approval_number": self.approval_number.strip(),
+            "previous_approval_number": occupy.dual_accommodation_approval_number,
+            "previous_end_date": occupy.dual_accommodation_end_date,
+            "new_end_date": self.new_end_date,
+            "notes": self.notes,
+            "document_ids": [(6, 0, self.document_ids.ids)],
+        })
+        occupy.sudo().write({
+            "dual_accommodation_approval_number": self.approval_number.strip(),
+            "dual_accommodation_end_date": self.new_end_date,
+            "dual_reminder_days": self.reminder_days,
+            "dual_accommodation_document_ids": [(4, a) for a in self.document_ids.ids],
+        })
+        # Close any open renewal to-dos
+        summary = _("Dual accommodation renewal request")
+        occupy.activity_ids.filtered(lambda a: a.summary == summary).action_feedback(feedback=_("Renewed with approval %s", self.approval_number))
+        occupy.message_post(
+            body=_(
+                "<b>Dual Accommodation Renewed</b><br/>Chairman Approval No.: <b>%(number)s</b><br/>"
+                "New End Date: <b>%(date)s</b><br/>%(notes)s",
+                number=self.approval_number,
+                date=self.new_end_date,
+                notes=self.notes or "",
+            ),
+            message_type="comment",
+            subtype_xmlid="mail.mt_note",
+        )
+        return {"type": "ir.actions.act_window_close"}

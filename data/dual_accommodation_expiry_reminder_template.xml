@@ -26,10 +26,11 @@
                         <t t-out="object.bed_id.name or '-'" />
                     </strong> occupied by <strong>
                         <t t-out="object.occupant_id.name" />
-                    </strong> is set to expire in <strong>one month</strong>, on
+                    </strong> has a chairman approval that ends in <strong>
+                        <t t-out="object.dual_days_to_expiry" /> day(s)</strong>, on
                     <strong>
-                        <t t-out="format_date(object.expected_end_date)" />
-                    </strong>.
+                        <t t-out="format_date(object.dual_accommodation_end_date or object.expected_end_date)" />
+                    </strong>. Please raise a renewal request.
                 </p>
                 <h5 style="text-align:center;">
                     Contract Information
@@ -43,7 +44,7 @@
                             <th scope="col">Bed</th>
                             <th scope="col">Occupant</th>
                             <th scope="col">Start Date</th>
-                            <th scope="col">Expected End Date</th>
+                            <th scope="col">Approval End Date</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -67,14 +68,14 @@
                                 <span t-field="object.start_date" />
                             </td>
                             <td>
-                                <span t-field="object.expected_end_date" />
+                                <span t-field="object.dual_accommodation_end_date" />
                             </td>
                         </tr>
                     </tbody>
                 </table>
                 <p>
                     Please review this dual-accommodation approval and take the required action
-                    (renewal, vacate, or shift) before the expiry date.
+                    (renewal, vacate, or shift) before the approval end date.
                 </p>
                 <hr />
                 <span>

@@ -28,7 +28,9 @@ class OccupancyReportWizard(models.TransientModel):
 
     @api.model
     def _default_sale_lease(self):
-        return ACCESS_TO_SALE_LEASE.get(self.env.user.property_access_type or "")
+        codes = self.env.user._property_access_codes()
+        # Pre-select only when the user is limited to exactly one type.
+        return ACCESS_TO_SALE_LEASE.get(codes[0]) if len(codes) == 1 else False
 
     sale_lease = fields.Selection(SALE_LEASE, string="Property For", default=_default_sale_lease,
                                   help="Leave empty to include all types.")

@@ -64,6 +64,8 @@
                             <field name="approval_notes"
                                    placeholder="Optional remarks…"
                                    widget="text"/>
+                            <field name="dual_end_date" required="1"/>
+                            <field name="dual_reminder_days"/>
                         </group>
 
                         <!-- ── Supporting Documents ── -->
@@ -94,6 +96,38 @@
                         <button string="Cancel"
                                 special="cancel"
                                 class="btn btn-secondary"/>
+                    </footer>
+                </form>
+            </field>
+        </record>
+
+
+        <record id="dual_accommodation_renew_wizard_form" model="ir.ui.view">
+            <field name="name">dual.accommodation.renew.wizard.form</field>
+            <field name="model">dual.accommodation.renew.wizard</field>
+            <field name="arch" type="xml">
+                <form string="Renew Dual Accommodation Approval">
+                    <sheet>
+                        <group>
+                            <group string="Current Approval">
+                                <field name="occupy_id"/>
+                                <field name="current_approval_number"/>
+                                <field name="current_end_date"/>
+                            </group>
+                            <group string="Renewal">
+                                <field name="approval_number" placeholder="e.g. CHR-2027-00045"/>
+                                <field name="new_end_date"/>
+                                <field name="reminder_days"/>
+                            </group>
+                        </group>
+                        <group>
+                            <field name="notes" widget="text"/>
+                            <field name="document_ids" widget="many2many_binary"/>
+                        </group>
+                    </sheet>
+                    <footer>
+                        <button string="Renew" type="object" name="action_renew" class="btn-primary"/>
+                        <button string="Cancel" special="cancel" class="btn-secondary"/>
                     </footer>
                 </form>
             </field>
